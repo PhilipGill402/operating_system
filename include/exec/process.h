@@ -31,14 +31,12 @@ typedef struct process_lifecycle {
 
 typedef struct process_memory {
     arch_address_space_t* addr_space;
-    arch_context_t* ctx;
     arch_trapframe_t* trapframe;
-    uintptr_t kernel_stack_top;
     uintptr_t kernel_stack_bottom;
     uintptr_t user_stack_top;
-    uintptr_t user_stack_bottom;
     uintptr_t heap_start;
-    uintptr_t heap_top;
+    uintptr_t heap_break;
+    uintptr_t heap_mapped_end;
 } process_memory_t;
 
 typedef struct process_sched {
@@ -61,6 +59,9 @@ typedef struct process_stats {
 typedef struct process {
     pid_t pid;
     char* name;
+    
+    arch_context_t* ctx;
+    
     process_lifecycle_t lifecycle;
     process_memory_t mem;
     process_sched_t sched;
@@ -69,7 +70,8 @@ typedef struct process {
 } process_t;
 
 uint8_t process_init(void);
-process_t* process_alloc(pid_t ppid);
+process_t* process_alloc_user(const char* name, pid_t ppid);
+process_t* process_alloc_kernel(const char* name, pid_t ppid);
 void process_free(void);
 process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);

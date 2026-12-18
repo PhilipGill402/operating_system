@@ -4,11 +4,12 @@
 #include <arch/memory/memory_map.h>
 #include <arch/exec/user_mode.h>
 #include <arch/exec/proc.h>
-#include "memory/physical_allocator.h"
+#include "memory/kstack.h"
 #include "memory/heap.h"
 
 #include "exec/process.h"
-#include "memory/helpers.h"
+
+#include <helpers.h>
 
 // forward declaration to avoid circular dependency
 fs_node_t* resolve_path(const char* path, fs_node_t* cwd);
@@ -30,15 +31,42 @@ static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid
     return 1;
 }
 
-static uint8_t process_memory_init(process_memory_t* mem, void (*entry)(void)) {
-    mem->kernel_stack_top = ;
-    mem->user_stack_top = 
-    mem->heap_start
-
+static uint8_t process_user_memory_init(process_memory_t* mem) {
     mem->addr_space = arch_address_space_create();
-    mem->ctx = arch_context_init(mem->kernel_stack_top, entry);
+    if (!mem->addr_space)
+        goto cleanup;
+    
+    size_t stack_num_pages = (arch_user_stack_end - arch_user_stack_start) / PAGE_SIZE;
+    if (!memory_alloc_pages(mem->addr_space, ALIGN_DOWN(arch_user_stack_top, PAGE_SIZE), stack_num_pages, ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER | ARCH_PAGE_READ | ARCH_PAGE_WRITE))
+        goto cleanup;
+
+    mem->user_stack_top = arch_user_stack_top;
+
+    mem->heap_start = arch_user_heap_start;
+    mem->heap_break = arch_user_heap_start;
+    mem->heap_mapped_end = arch_user_heap_start;
 
     return 1;
+
+cleanup:
+    arch_address_space_destroy(mem->addr_space);
+    return 0;
+}
+
+static uint8_t process_memory_init(process_memory_t* mem) {
+    mem->kernel_stack_bottom = kstack_alloc();
+    if (!mem->kernel_stack_bottom)
+        return 0;
+
+    
+    return 1;
+}
+
+static void process_memory_free(process_memory_t* mem) {
+    if (mem->addr_space && mem->addr_space != arch_kernel_address_space())
+        arch_address_space_destroy(mem->addr_space);
+
+    kstack_free(mem->kernel_stack_bottom);
 }
 
 uint8_t process_init(void) {
@@ -49,7 +77,7 @@ uint8_t process_init(void) {
     return 1;
 }
 
-process_t* process_alloc(char* name, pid_t ppid) {
+process_t* process_alloc_user(const char* name, pid_t ppid) {
     process_t* process = kzmalloc(sizeof(process_t));
     if (!process)
         goto cleanup;
@@ -66,15 +94,23 @@ process_t* process_alloc(char* name, pid_t ppid) {
 
     if (!process_lifecycle_init(&process->lifecycle, ppid))
         goto cleanup;
+
+    if (!process_memory_init(&process->memory))
+        goto cleanup;
+
+    if (!process_user_memory_init(&process->memory))
+        goto cleanup;
     
     return process;
 
 cleanup:
+    process_memory_free(&process->memory);
     kfree(process->name); 
     kfree(process);
     return NULL;
 }
 
+process_t* process_alloc_kernel(const char* name, pid_t ppid);
 void process_free(void);
 process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);
