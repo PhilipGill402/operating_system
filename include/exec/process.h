@@ -11,8 +11,9 @@
 #define PROC_MAX_CHILDREN 64
 #define PROC_INVALID_PID 255
 #define PROC_MAX_PROCESSES 64
+#define PROC_DEFAULT_PRIORITY 16
 
-typedef uint8_t pid_t;
+typedef uint16_t pid_t;
 
 typedef enum {
     PROC_NEW,
