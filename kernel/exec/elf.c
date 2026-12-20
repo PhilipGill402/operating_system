@@ -1,19 +1,11 @@
 #include "exec/elf.h"
-#include "exec/process.h"
+#include <stdio.h>
+#include <log.h>
+#include <helpers.h>
 
-static uint32_t align_up(uint32_t value, uint32_t align) {
-    return (value + align - 1) & ~(align - 1);
-}
+static uint8_t elf_load(const uint8_t* elf, size_t size, arch_addr_space_t addr_space, elf_image_t* image);
 
-uint8_t* elf_from_file(fs_node_t* elf, uint64_t* size) {
-    uint8_t* buffer = kmalloc(elf->size);
-    fs_read(elf, 0, elf->size, buffer);
-    *size = elf->size;
-    
-    return buffer;
-}
-
-uint8_t elf_validate(const uint8_t* elf, uint32_t size) {
+static uint8_t elf_validate_header(const uint8_t* elf, size_t size) {
     if (!elf) {
         log_error("elf data is NULL\n");
         return 0;
@@ -24,7 +16,12 @@ uint8_t elf_validate(const uint8_t* elf, uint32_t size) {
         return 0;
     }
     
-    Elf64_Ehdr* header = (Elf64_Ehdr*)elf; 
+    const elf64_ehdr_t* header = (const elf64_ehdr_t*)elf;
+
+    if (header->e_ehsize != sizeof(elf64_ehdr_t)) {
+        log_error("header size not equal to expected size\n");
+        return 0;
+    }
 
     if (header->e_ident[0] != ELFMAG0) {
         log_error("magic validation failed\n"); 
@@ -50,7 +47,12 @@ uint8_t elf_validate(const uint8_t* elf, uint32_t size) {
         return 0;
     }
 
-    if (header->e_ident[6] != 1) {
+    if (header->e_ident[EI_VERSION] != 1) {
+        log_error("wrong ELF version\n");
+        return 0;
+    }
+
+    if (header->e_version != 1) {
         log_error("wrong ELF version\n");
         return 0;
     }
@@ -70,18 +72,152 @@ uint8_t elf_validate(const uint8_t* elf, uint32_t size) {
         return 0;
     }
 
-    if (header->e_phoff == 0 || header->e_phnum <= 0 || header->e_phentsize != sizeof(Elf64_Phdr)) {
+    return 1;
+}
+
+static uint8_t elf_validate_program_headers(const uint8_t* elf, size_t size) {
+    const elf64_ehdr_t* header = (const elf64_ehdr_t*)elf;
+
+    if (header->e_phoff < header->e_ehsize || header->e_phnum == 0 || header->e_phentsize != sizeof(elf64_phdr_t)) {
         log_error("malformed program header\n");
         return 0;
     }
 
-    if (header->e_phoff > size || header->e_phoff + (header->e_phnum * sizeof(Elf64_Phdr)) > size) {
+    if (header->e_phoff > size || (header->e_phnum * sizeof(elf64_phdr_t)) > size - header->e_phoff) {
         log_error("program headers too big\n");
         return 0;
     }
 
     return 1;
 }
+
+static uint8_t elf_validate_segment(const elf64_phdr_t* ph, size_t size) {
+    if (!ph)
+        return 0;
+    
+    if (ph->p_filesz > ph->p_memsz) {
+        log_error("segment contents must fit in memory\n");
+        return 0;
+    }
+
+    if (ph->p_offset > size) {
+        log_error("segment offset can't be greater than size\n");
+        return 0;
+    }
+
+    if (ph->p_filesz > size - ph->p_offset) {
+        log_error("segment contents must fit inside file\n");
+        return 0;
+    }
+
+    if (ph->p_vaddr + ph->p_memsz < ph->p_vaddr) {
+        log_error("segment range causes overflow\n");
+        return 0;
+    }
+
+    // skip empty segment
+    if (ph->p_memsz == 0 && ph->p_filesz == 0)
+        return 1;
+
+    uintptr_t seg_start = ph->p_vaddr;
+    uintptr_t seg_end = ph->p_vaddr + ph->p_memsz;
+    
+    if (seg_end > UINTPTR_MAX - (PAGE_SIZE - 1)) {
+        log_error("segment alignment causes overflow\n");
+        return 0;
+    }
+
+    uintptr_t page_start = ALIGN_DOWN(seg_start, PAGE_SIZE);
+    uintptr_t page_end = ALIGN_UP(seg_end, PAGE_SIZE);
+
+    if (page_start < PAGE_SIZE || page_end > arch_user_virt_end || (page_start < arch_user_heap_end && page_end > arch_user_heap_start) || (page_start < arch_user_stack_end && page_end > arch_user_stack_start)) {
+        log_error("segment falls in invalid memory address\n");
+        return 0;
+    }
+
+    if (ph->p_align != 0 && ph->p_align != 1 && (ph->p_align & (ph->p_align - 1)) != 0) {
+        log_error("invalid segment alignment\n");
+        return 0;
+    }
+
+    if (ph->p_align > 1 && (ph->p_vaddr % ph->p_align) != (ph->p_offset % ph->p_align)) {
+        log_error("segment alignment congruence failed\n");
+        return 0;
+    }
+
+    if ((ph->p_vaddr % PAGE_SIZE) != (ph->p_offset % PAGE_SIZE)) {
+        log_error("segment page alignment congruence failed\n");
+        return 0;
+    }
+
+    if (ph->p_flags & ~(PF_R | PF_W | PF_X)) {
+        log_error("unsupported segment permission flags\n");
+        return 0;
+    }
+
+    uint8_t readable = (ph->p_flags & PF_R) != 0;
+    uint8_t writable = (ph->p_flags & PF_W) != 0;
+    uint8_t executable = (ph->p_flags & PF_X) != 0;
+
+    if (!readable && !writable && !executable) {
+        log_error("segment must have at least one permission\n");
+        return 0;
+    }
+
+    if (writable && !readable) {
+        log_error("segment is writable but not readable\n");
+        return 0;
+    }
+
+    if (writable && executable) {
+        log_error("segment is both writable and executable");
+        return 0;
+    }
+
+    return 1;
+}
+
+static uint8_t elf_validate_segments(const uint8_t* elf, size_t size);
+
+static uint8_t elf_validate(const uint8_t* elf, size_t size) {
+    if (!elf)
+        return 0;
+
+    if (!elf_validate_header(elf, size))
+        return 0;
+
+    if (!elf_validate_program_headers(elf, size))
+        return 0;
+
+    if (!elf_validate_segment(elf, size))
+        return 0;
+
+    return 1;
+}
+
+static uint8_t elf_load_segments();
+static uint8_t elf_load_segment();
+static uint8_t elf_get_segment_flags();
+
+static uint8_t* elf_read_file(fs_node_t* file, size_t* size) {
+    if (!file || !size)
+        return NULL;
+
+    uint8_t* buffer = kmalloc(file->size);
+    if (!buffer)
+        return NULL;
+
+    if (fs_read(file, 0, file->size, buffer) < (int32_t)file->size) {
+        kfree(buffer);
+        return NULL;
+    }
+
+    *size = file->size;
+    
+    return buffer;
+}
+
+uint8_t elf_load_from_file(fs_node_t* file, arch_addr_space_t* addr_space, elf_image_t* img);
 
 void elf_print_info(const uint8_t* elf) {
     Elf64_Ehdr* header = (Elf64_Ehdr*)elf;

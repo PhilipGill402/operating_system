@@ -171,6 +171,11 @@ cleanup:
 }
 
 process_t* process_alloc_user(const char* path, int argc, const char* const* argv, pid_t ppid) {
+    if (argc < 1 || !path || !argv)
+        return NULL;
+
+    const char* name = argv[0];
+
     
 }
 
@@ -228,7 +233,13 @@ static pid_t process_alloc_pid(void) {
     return pid;
 }
 
-static uint8_t process_register(process_t* proc);
+static void process_register(process_t* proc) {
+    if (!proc)
+        return;
+
+    vector_push_back(&process_vector, &proc);
+}
+
 static void process_unregister(process_t* proc) {
     for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
         process_t* proc = *(process_t**)vector_get(&process_vector, idx);

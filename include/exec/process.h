@@ -76,5 +76,7 @@ process_t* process_alloc_kernel(const char* name, pid_t ppid);
 void process_free(void);
 process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);
+void process_register(process_t* proc);
+void process_unregister(process_t* proc);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_
