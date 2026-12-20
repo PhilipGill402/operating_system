@@ -177,7 +177,47 @@ static uint8_t elf_validate_segment(const elf64_phdr_t* ph, size_t size) {
     return 1;
 }
 
-static uint8_t elf_validate_segments(const uint8_t* elf, size_t size);
+static uint8_t elf_validate_segments(const uint8_t* elf, size_t size) {
+    if (!elf)
+        return 0;
+    
+    const elf64_ehdr_t* header = (const elf64_ehdr_t*)elf;
+    uint32_t num_loadable_segs = 0;
+    uintptr_t prev_page_end = 0;
+    uint8_t entry_valid = 0;
+    for (size_t i = 0; i < header->e_phnum; ++i) {
+        uintptr_t offset = header->e_phoff + (i * header->e_phentsize);
+        const elf64_phdr_t* ph = (const elf64_phdr_t*)((uintptr_t)elf + offset);
+        switch (ph->p_type) {
+            case PT_LOAD: {
+                if (!elf_validate_segment(ph, size))
+                    return 0;
+
+                if (ph->p_memsz == 0)
+                    break;
+
+                uintptr_t seg_start = ph->p_vaddr;
+                uintptr_t seg_end = ph->p_vaddr + ph->p_memsz;
+
+                uintptr_t page_start = ALIGN_DOWN(seg_start, PAGE_SIZE);
+                uintptr_t page_end = ALIGN_UP(seg_end, PAGE_SIZE);
+
+                if (page_start < prev_page_end)
+                    return 0;
+
+                prev_page_end = page_end;
+
+                if ((ph->p_flags & PF_X) && header->e_entry >= seg_start && header->e_entry < seg_end)
+                    entry_valid = 1;
+
+                ++num_loadable_segs;
+            } break;
+            default: break;
+        }
+    }
+    
+    return entry_valid && num_loadable_segs > 0;
+}
 
 static uint8_t elf_validate(const uint8_t* elf, size_t size) {
     if (!elf)
@@ -189,15 +229,32 @@ static uint8_t elf_validate(const uint8_t* elf, size_t size) {
     if (!elf_validate_program_headers(elf, size))
         return 0;
 
-    if (!elf_validate_segment(elf, size))
+    if (!elf_validate_segments(elf, size))
         return 0;
 
     return 1;
 }
 
 static uint8_t elf_load_segments();
-static uint8_t elf_load_segment();
-static uint8_t elf_get_segment_flags();
+
+static uint8_t elf_load_segment(const uint8_t* elf, const elf64_phdr_t* ph, arch_addr_space_t* addr_space) {
+    return 0;
+}
+
+static uint64_t elf_get_segment_flags(uint32_t elf_flags) {
+    uint64_t flags = ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER;
+    
+    if (elf_flags & PF_X)
+        flags |= ARCH_PAGE_EXECUTE;
+
+    if (elf_flags & PF_W)
+        flags |= ARCH_PAGE_WRITE;
+
+    if (elf_flags & PF_R)
+        flags |= ARCH_PAGE_READ;
+
+    return flags;
+}
 
 static uint8_t* elf_read_file(fs_node_t* file, size_t* size) {
     if (!file || !size)
