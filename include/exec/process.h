@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
+#include "exec/elf_types.h"
 #include "fs/fs_types.h"
 
 #define PROC_MAX_FDS 128
@@ -62,7 +63,8 @@ typedef struct process {
     char* name;
     
     arch_context_t* ctx;
-    
+
+    elf_image_t img;
     process_lifecycle_t lifecycle;
     process_memory_t mem;
     process_sched_t sched;

@@ -4,6 +4,7 @@
 #include <arch/memory/memory_map.h>
 #include <arch/exec/user_mode.h>
 #include <arch/exec/proc.h>
+#include "exec/elf.h"
 #include "memory/kstack.h"
 #include "memory/heap.h"
 
@@ -15,6 +16,12 @@
 fs_node_t* resolve_path(const char* path, fs_node_t* cwd);
 
 static vector_t process_vector;
+static pid_t next_pid = 0;
+
+static void process_user_bootstrap(void) {
+    process_t* proc = process_get_current();
+    arch_return_to_user(proc->mem.trapframe);
+}
 
 static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid) {
     if (!lifecycle)
@@ -85,6 +92,8 @@ static void process_memory_free(process_memory_t* mem) {
     if (mem->addr_space && mem->addr_space != arch_kernel_address_space())
         arch_address_space_destroy(mem->addr_space);
 
+    arch_trapframe_destroy(mem->trapframe);
+
     kstack_free(mem->kernel_stack_bottom);
 }
 
@@ -98,13 +107,29 @@ static uint8_t process_sched_init(process_sched_t* sched) {
     return 1;
 }
 
-static uint8_t process_files_init(process_files_t* files) {
+static uint8_t process_files_init(process_files_t* files, pid_t ppid) {
     if (!files)
         return 0;
 
     memset(files->fds, 0, sizeof(files->fds));
 
+    if (ppid == PROC_INVALID_PID) {
+        files->cwd = fs_node_clone(fs_root);
+    } else {
+        process_t* parent = process_lookup(ppid);
+        if (!parent)
+            return 0;
+        files->cwd = fs_node_clone(parent->files.cwd);
+    }
+
+    if (!files->cwd)
+        return 0;
+
     return 1;
+}
+
+static void process_files_free(process_files_t* files) {
+    kfree(files->cwd);
 }
 
 static uint8_t process_stats_init(process_stats_t* stats) {
@@ -119,12 +144,71 @@ static uint8_t process_stats_init(process_stats_t* stats) {
     return 1;
 }
 
-uint8_t process_init(void) {
-    process_vector = vector_create(sizeof(process_t*));
-    if (process_vector.capacity == 0)
+static uint8_t process_init_user_args(process_t* proc, int argc, const char* const* argv, uintptr_t* initial_sp) {
+    if (!proc || !argv || !initial_sp)
         return 0;
 
+    if (argc >= PROC_MAX_ARGV)
+        return 0;
+    
+    uintptr_t sp = proc->mem.user_stack_top;
+    uintptr_t arg_addresses[PROC_MAX_ARGV];
+    for (int i = 0; i < argc; ++i) {
+        size_t len = strlen(argv[i]) + 1;
+        sp -= len;
+        
+        if (!memory_copy_to_space(proc->mem.addr_space, sp, argv[i], len))
+            return 0;
+
+        arg_addresses[i] = sp;
+    }
+    
+    arg_addresses[argc] = 0;
+    
+    size_t argv_size = (argc + 1) * sizeof(uintptr_t);
+    size_t metadata_size = argv_size + sizeof(uintptr_t);
+    sp = ALIGN_DOWN(sp - metadata_size, 16);
+    
+    uintptr_t user_argc = (uintptr_t)argc; 
+    if (!memory_copy_to_space(proc->mem.addr_space, sp, &user_argc, sizeof(uintptr_t)))
+        return 0;
+
+    if (!memory_copy_to_space(proc->mem.addr_space, sp + sizeof(uintptr_t), arg_addresses, argv_size))
+        return 0;
+    
+    *initial_sp = sp;
+
     return 1;
+}
+
+static pid_t process_alloc_pid(void) {
+    pid_t pid = next_pid;
+    ++next_pid;
+
+    return pid;
+}
+
+static uint8_t process_register(process_t* proc) {
+    if (!proc)
+        return 0;
+    
+    // process is already registered
+    if (process_lookup(proc->pid))
+        return 0;
+
+    vector_push_back(&process_vector, &proc);
+
+    return 1;
+}
+
+static void process_unregister(process_t* process) {
+    for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
+        process_t* proc = *(process_t**)vector_get(&process_vector, idx);
+        if (proc == process) {
+            vector_erase(&process_vector, idx);
+            break;
+        }
+    }
 }
 
 static process_t* process_alloc(const char* name, pid_t ppid) {
@@ -154,7 +238,7 @@ static process_t* process_alloc(const char* name, pid_t ppid) {
     if (!process_sched_init(&process->sched))
         goto cleanup;
 
-    if (!process_files_init(&process->files))
+    if (!process_files_init(&process->files, ppid))
         goto cleanup;
 
     if (!process_stats_init(&process->stats))
@@ -170,13 +254,52 @@ cleanup:
     return NULL;
 }
 
+uint8_t process_init(void) {
+    process_vector = vector_create(sizeof(process_t*));
+    if (process_vector.capacity == 0)
+        return 0;
+
+    return 1;
+}
+
 process_t* process_alloc_user(const char* path, int argc, const char* const* argv, pid_t ppid) {
-    if (argc < 1 || !path || !argv)
+    if (argc < 1 || !path || !argv || !argv[0])
         return NULL;
 
     const char* name = argv[0];
 
+    process_t* proc = process_alloc(name, ppid);
+    if (!proc)
+        return NULL;
+
+    if (!process_user_memory_init(&proc->mem))
+        goto cleanup;
+
+    fs_node_t* node = resolve_path(path, proc->files.cwd);
+    if (!node)
+        goto cleanup;
+
+    if (!elf_load_from_file(node, proc->mem.addr_space, &proc->img))
+        goto cleanup;
     
+    uintptr_t initial_sp;
+    if (!process_init_user_args(proc, argc, argv, &initial_sp))
+        goto cleanup;
+
+    proc->mem.trapframe = arch_trapframe_init(initial_sp, proc->img.entry);
+    if (!proc->mem.trapframe)
+        goto cleanup;
+    
+    uintptr_t kernel_stack_top = proc->mem.kernel_stack_bottom + arch_kstack_size;
+    proc->ctx = arch_context_init(kernel_stack_top, process_user_bootstrap);
+    if (!proc->ctx)
+        goto cleanup;
+
+    return proc;
+
+cleanup:
+    process_free(proc);
+    return NULL;
 }
 
 process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t priority, pid_t ppid) {
@@ -206,6 +329,8 @@ void process_free(process_t* process) {
 
     process_lifecycle_free(&process->lifecycle);
     process_memory_free(&process->mem);
+    process_files_free(&process->files);
+    arch_context_destroy(process->ctx);
     kfree(process->name);
     kfree(process);
 }
@@ -219,35 +344,4 @@ process_t* process_lookup(pid_t pid) {
 
     return NULL;
 }
-
-process_t* process_get_current(void);
-
-static pid_t process_alloc_pid(void) {
-    pid_t pid = 0;
-    for (size_t i = 0; i < vector_size(&process_vector); ++i) {
-        process_t* proc = *(process_t**)vector_get(&process_vector, i);
-        if (proc->pid >= pid)
-            pid = proc->pid + 1;
-    } 
-
-    return pid;
-}
-
-static void process_register(process_t* proc) {
-    if (!proc)
-        return;
-
-    vector_push_back(&process_vector, &proc);
-}
-
-static void process_unregister(process_t* proc) {
-    for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
-        process_t* proc = *(process_t**)vector_get(&process_vector, idx);
-        if (proc == process) {
-            vector_erase(&process_vector, idx);
-            break;
-        }
-    }
-}
-
 

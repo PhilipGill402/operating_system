@@ -81,7 +81,6 @@ arch_context_t* arch_context_init(uintptr_t kernel_stack_top, void (*entry)(void
     ctx->kernel_ctx.s0 = (uintptr_t)entry;
     ctx->kernel_ctx.sp = aligned_sp;
     ctx->kernel_sp = aligned_sp;
-    asm volatile("csrr %0, satp" : "=r"(ctx->satp));
     
     return ctx;
 }
