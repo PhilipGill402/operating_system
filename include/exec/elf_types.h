@@ -22,7 +22,6 @@
 #define ELFCLASS32 1
 #define ELFCLASS64 2
 
-
 /* Endianness */
 #define ELFDATA2LSB 1
 

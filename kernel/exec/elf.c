@@ -3,26 +3,13 @@
 #include <log.h>
 #include <helpers.h>
 
-static uint8_t elf_load(const uint8_t* elf, size_t size, arch_addr_space_t* addr_space, elf_image_t* image) {
-    if (!elf || !addr_space || !image)
-        return 0;
-
-    if (!elf_validate(elf, size))
-        return 0;
-
-    if (!elf_load_segments(elf, addr_space, image))
-        return 0;
-
-    return 1;
-}
-
 static uint8_t elf_validate_header(const uint8_t* elf, size_t size) {
     if (!elf) {
         log_error("elf data is NULL\n");
         return 0;
     }
 
-    if (size < sizeof(Elf64_Ehdr)) {
+    if (size < sizeof(elf64_ehdr_t)) {
         log_error("Elf not large enough for ELF header\n"); 
         return 0;
     }
@@ -246,6 +233,60 @@ static uint8_t elf_validate(const uint8_t* elf, size_t size) {
     return 1;
 }
 
+static uint64_t elf_get_segment_flags(uint32_t elf_flags) {
+    uint64_t flags = ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER;
+    
+    if (elf_flags & PF_X)
+        flags |= ARCH_PAGE_EXECUTE;
+
+    if (elf_flags & PF_W)
+        flags |= ARCH_PAGE_WRITE;
+
+    if (elf_flags & PF_R)
+        flags |= ARCH_PAGE_READ;
+
+    return flags;
+}
+
+static void elf_destroy_segment(const elf64_phdr_t* ph, arch_address_space_t* addr_space) {
+    if (ph->p_memsz == 0)
+        return;
+
+    uintptr_t seg_start = ph->p_vaddr;
+    uintptr_t seg_end = ph->p_vaddr + ph->p_memsz;
+
+    uintptr_t page_start = ALIGN_DOWN(seg_start, PAGE_SIZE);
+    uintptr_t page_end = ALIGN_UP(seg_end, PAGE_SIZE);
+
+    size_t page_count = (page_end - page_start) / PAGE_SIZE;
+    
+    memory_free_pages(addr_space, page_start, page_count);
+}
+
+static uint8_t elf_load_segment(const uint8_t* elf, const elf64_phdr_t* ph, arch_address_space_t* addr_space) {
+    if (ph->p_memsz == 0)
+        return 1;
+
+    uintptr_t seg_start = ph->p_vaddr;
+    uintptr_t seg_end = ph->p_vaddr + ph->p_memsz;
+
+    uintptr_t page_start = ALIGN_DOWN(seg_start, PAGE_SIZE);
+    uintptr_t page_end = ALIGN_UP(seg_end, PAGE_SIZE);
+
+    size_t page_count = (page_end - page_start) / PAGE_SIZE;
+    uint64_t flags = elf_get_segment_flags(ph->p_flags);
+    
+    if (!memory_alloc_pages(addr_space, page_start, page_count, flags))
+        return 0;
+    
+    if (!memory_copy_to_space(addr_space, ph->p_vaddr, elf + ph->p_offset, ph->p_filesz)) {
+        memory_free_pages(addr_space, page_start, page_count);
+        return 0;
+    }
+
+    return 1;
+}
+
 static uint8_t elf_load_segments(const uint8_t* elf, arch_address_space_t* addr_space, elf_image_t* img) {
     if (!elf || !addr_space || !img)
         return 0;
@@ -277,6 +318,8 @@ static uint8_t elf_load_segments(const uint8_t* elf, arch_address_space_t* addr_
 
             if (page_end > image_end)
                 image_end = page_end;
+
+            ++num_segments;
         }
         
     }
@@ -298,59 +341,6 @@ cleanup:
     return 0;
 }
 
-static uint8_t elf_load_segment(const uint8_t* elf, const elf64_phdr_t* ph, arch_addr_space_t* addr_space) {
-    if (ph->p_memsz == 0)
-        return 1;
-
-    uintptr_t seg_start = ph->p_vaddr;
-    uintptr_t seg_end = ph->p_vaddr + ph->p_memsz;
-
-    uintptr_t page_start = ALIGN_DOWN(seg_start, PAGE_SIZE);
-    uintptr_t page_end = ALIGN_UP(seg_end, PAGE_SIZE);
-
-    size_t page_count = (page_end - page_start) / PAGE_SIZE;
-    uint64_t flags = elf_get_segment_flags(ph->p_flags);
-    
-    if (!memory_alloc_pages(addr_space, page_start, page_count, flags))
-        return 0;
-    
-    if (!memory_copy_to_space(addr_space, ph->p_vaddr, elf + ph->p_offset, ph->p_filesz)) {
-        memory_free_pages(addr_space, page_start, page_count);
-        return 0;
-    }
-
-    return 1;
-}
-
-static void elf_destroy_segment(const elf64_phdr_t* ph, arch_address_space_t* addr_space) {
-    if (ph->p_memsz == 0)
-        return;
-
-    uintptr_t seg_start = ph->p_vaddr;
-    uintptr_t seg_end = ph->p_vaddr + ph->p_memsz;
-
-    uintptr_t page_start = ALIGN_DOWN(seg_start, PAGE_SIZE);
-    uintptr_t page_end = ALIGN_UP(seg_end, PAGE_SIZE);
-
-    size_t page_count = (page_end - page_start) / PAGE_SIZE;
-    
-    memory_free_pages(addr_space, page_start, page_count);
-}
-
-static uint64_t elf_get_segment_flags(uint32_t elf_flags) {
-    uint64_t flags = ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER;
-    
-    if (elf_flags & PF_X)
-        flags |= ARCH_PAGE_EXECUTE;
-
-    if (elf_flags & PF_W)
-        flags |= ARCH_PAGE_WRITE;
-
-    if (elf_flags & PF_R)
-        flags |= ARCH_PAGE_READ;
-
-    return flags;
-}
 
 static uint8_t* elf_read_file(fs_node_t* file, size_t* size) {
     if (!file || !size)
@@ -360,7 +350,7 @@ static uint8_t* elf_read_file(fs_node_t* file, size_t* size) {
     if (!buffer)
         return NULL;
 
-    if (fs_read(file, 0, file->size, buffer) < (int32_t)file->size) {
+    if (fs_read(file, 0, file->size, buffer) != (int32_t)file->size) {
         kfree(buffer);
         return NULL;
     }
@@ -370,11 +360,23 @@ static uint8_t* elf_read_file(fs_node_t* file, size_t* size) {
     return buffer;
 }
 
-uint8_t elf_load_from_file(fs_node_t* file, arch_addr_space_t* addr_space, elf_image_t* img) {
+static uint8_t elf_load(const uint8_t* elf, size_t size, arch_address_space_t* addr_space, elf_image_t* image) {
+    if (!elf || !addr_space || !image)
+        return 0;
+
+    if (!elf_validate(elf, size))
+        return 0;
+
+    if (!elf_load_segments(elf, addr_space, image))
+        return 0;
+
+    return 1;
+}
+
+uint8_t elf_load_from_file(fs_node_t* file, arch_address_space_t* addr_space, elf_image_t* img) {
     if (!file || !addr_space || !img)
         return 0;
 
-    uint8_t result = 0; 
     size_t size = 0; 
     uint8_t* elf = elf_read_file(file, &size);
     if (!elf)
