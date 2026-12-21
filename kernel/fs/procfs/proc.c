@@ -14,13 +14,13 @@ static int32_t get_proc_data(proc_file_t* file, uint8_t* buffer, uint32_t offset
     if (!file || !buffer)
         return 0;
     
-    process_t* proc = process_table[file->pid];
+    process_t* proc = process_lookup(file->pid);
     if (!proc) 
         return 0;
     
     char intern_buffer[256];
 
-    int32_t bytes_written = snprintf(intern_buffer, size, "PID: %d\tPPID: %d\tStatus: %s\tName: %s", proc->pid, proc->ppid, proc_state_to_str(proc->state), proc->name);
+    int32_t bytes_written = snprintf(intern_buffer, size, "PID: %d\tPPID: %d\tStatus: %s\tName: %s", proc->pid, proc->lifecycle.parent, proc_state_to_str(proc->lifecycle.state), proc->name);
     intern_buffer[bytes_written] = '\0';
     
     size_t len = strlen(intern_buffer);

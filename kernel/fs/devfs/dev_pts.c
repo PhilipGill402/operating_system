@@ -24,9 +24,6 @@ static int32_t write_pts_data(dev_file_t* file, uint8_t* buffer, uint32_t offset
         enqueue(&pty.output, &buffer[i]);
     }
 
-    if (size > 0)
-        process_wake_blocked();
-
     return size;
 }
 

@@ -9,7 +9,8 @@
 riscv_trampoline:
 .cfi_startproc
 
-jalr s0     # call entry function
+csrsi sstatus, 2    # enable supervisor interrupts
+jalr s0             # call entry function
 
 # TODO: call thread exit function when I create one 
 

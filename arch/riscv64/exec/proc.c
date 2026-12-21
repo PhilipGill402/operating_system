@@ -85,6 +85,10 @@ arch_context_t* arch_context_init(uintptr_t kernel_stack_top, void (*entry)(void
     return ctx;
 }
 
+arch_context_t* arch_context_empty(void) {
+    return kzmalloc(sizeof(arch_context_t));
+}
+
 void arch_context_destroy(arch_context_t* ctx) {
     kfree(ctx);
 }

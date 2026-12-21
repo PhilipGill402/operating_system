@@ -1,4 +1,6 @@
 #include "exec/elf.h"
+#include "memory/page_allocator.h"
+#include "fs/fs.h"
 #include <stdio.h>
 #include <log.h>
 #include <helpers.h>

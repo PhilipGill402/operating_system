@@ -2,6 +2,7 @@
 #include "memory/physical_allocator.h"
 
 #include <string.h>
+#include <helpers.h>
 
 static uint8_t memory_zero_page(uintptr_t paddr) {
     void* page = arch_phys_temp_map(paddr);

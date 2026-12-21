@@ -14,7 +14,7 @@ typedef struct proc_file{
 } proc_file_t;
 
 typedef struct {
-    proc_file_t* children[MAX_PROCESSES];
+    proc_file_t* children[PROC_MAX_PROCESSES];
     uint32_t child_count;
     char name[64];
     fs_node_t* parent;

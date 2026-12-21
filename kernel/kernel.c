@@ -22,6 +22,13 @@
 #include "exec/scheduler.h"
 #include "exec/elf.h"
 
+static void scheduler_test(void) {
+    log_debug("MADE IT!\n");
+    for (;;) {
+        arch_halt();
+    }
+}
+
 void kernel_main(const kernel_boot_info_t* info) {
     if (!init_heap())
         panic("failed to initialize heap\n");
@@ -43,21 +50,21 @@ void kernel_main(const kernel_boot_info_t* info) {
         panic("failed to initialize file system\n");
     log_debug("file system initialized\n");
 
-    scheduler_init();
+    if (!process_init())
+        panic("failed to initialize processes\n");
+    log_debug("processes initialized\n");
+
+    if (!scheduler_init())
+        panic("failed to initialize scheduler\n");
     log_debug("scheduler initialized\n");
-
-    fs_node_t* tty_elf = resolve_path("/bin/test", fs_root);
-    if (!tty_elf) {
-        log_error("Couldn't load init file\n"); 
-    } else {
-        log_debug("loading init file\n"); 
-        if (!elf_execute(tty_elf))
-            panic("failed to execute elf\n");
-
-        schedule_and_enter();
-    }
     
-    for (;;) {
-        arch_halt();
-    }
+    process_t* kproc = process_alloc_kernel("TEST", scheduler_test, 0, PROC_INVALID_PID);
+    if (!kproc)
+        panic("failed to allocate kernel process\n");
+
+    if (!scheduler_admit(kproc))
+        panic("failed to admit process\n");
+
+    scheduler_start();
+    panic("scheduler returned\n");
 }

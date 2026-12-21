@@ -6,6 +6,7 @@
 
 void riscv_exception_dispatcher(arch_trapframe_t* tf) {
     if (tf->scause != SCAUSE_ECALL_FROM_U) {
+        process_t* current_process = process_get_current();
         serial_printf("Process: %s\n", current_process->name); 
         serial_printf("scause: %l\n", tf->scause);
         serial_printf("sepc: %lx\n", tf->sepc);

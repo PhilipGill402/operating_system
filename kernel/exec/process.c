@@ -8,16 +8,50 @@
 #include <arch/exec/proc.h>
 #include "exec/elf.h"
 #include "memory/kstack.h"
+#include "memory/page_allocator.h"
 #include "memory/heap.h"
 #include "exec/process.h"
 #include "exec/scheduler.h"
 #include "fs/fs.h"
 
+#include <log.h>
+
 static vector_t process_vector;
 static pid_t next_pid = 0;
 
-static process_t* process_get_current(void) {
-    return scheduler_get_current();
+
+static void process_memory_free(process_memory_t* mem) {
+    if (!mem)
+        return;
+
+    if (mem->addr_space && mem->addr_space != arch_kernel_address_space())
+        arch_address_space_destroy(mem->addr_space);
+
+    kstack_free(mem->kernel_stack_bottom);
+}
+
+static void process_lifecycle_free(process_lifecycle_t* lifecycle) {
+    if (!lifecycle)
+        return;
+
+    vector_free(&lifecycle->children);
+    lifecycle->state = PROC_TERMINATED;
+}
+
+static void process_files_free(process_files_t* files) {
+    kfree(files->cwd);
+}
+
+static void process_free(process_t* process) {
+    if (!process)
+        return;
+    
+    process_files_free(&process->files);
+    process_lifecycle_free(&process->lifecycle);
+    process_memory_free(&process->mem);
+    arch_context_destroy(process->ctx);
+    kfree(process->name);
+    kfree(process);
 }
 
 static uint8_t process_remove_child(process_t* parent, pid_t cpid) {
@@ -32,6 +66,18 @@ static uint8_t process_remove_child(process_t* parent, pid_t cpid) {
         }
     }
     
+    return 0;
+}
+
+static uint8_t process_unregister(process_t* process) {
+    for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
+        process_t* proc = *(process_t**)vector_get(&process_vector, idx);
+        if (proc == process) {
+            vector_erase(&process_vector, idx);
+            return 1;
+        }
+    }
+
     return 0;
 }
 
@@ -88,7 +134,7 @@ static uint8_t process_reap(process_t* proc) {
 
 static void process_user_bootstrap(void) {
     process_t* proc = process_get_current();
-    arch_return_to_user(proc->mem.trapframe);
+    arch_return_to_user(proc->mem.trapframe, proc->mem.kernel_stack_bottom + arch_kstack_size);
 }
 
 static pid_t process_alloc_pid(void) {
@@ -103,18 +149,6 @@ static void process_register(process_t* proc) {
         return;
 
     vector_push_back(&process_vector, &proc);
-}
-
-static void process_unregister(process_t* process) {
-    for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
-        process_t* proc = *(process_t**)vector_get(&process_vector, idx);
-        if (proc == process) {
-            vector_erase(&process_vector, idx);
-            return 1;
-        }
-    }
-
-    return 0;
 }
 
 static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid) {
@@ -132,14 +166,6 @@ static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid
     return 1;
 }
 
-static void process_lifecycle_free(process_lifecycle_t* lifecycle) {
-    if (!lifecycle)
-        return;
-
-    vector_free(&lifecycle->children);
-    lifecycle->state = PROC_TERMINATED;
-}
-
 static uint8_t process_user_memory_init(process_memory_t* mem) {
     if (!mem)
         return 0;
@@ -149,7 +175,7 @@ static uint8_t process_user_memory_init(process_memory_t* mem) {
         goto cleanup;
 
     size_t stack_num_pages = 16; // TODO: this is initially 16 pages, eventually this will be able to grow but it isnt implemented yet 
-    uintptr_t user_stack_top = ALIGN_UP(arch_user_stack_top, PAGE_SIZE);
+    uintptr_t user_stack_top = ALIGN_UP(arch_user_stack_start, PAGE_SIZE);
     uintptr_t user_stack_bottom = user_stack_top - (stack_num_pages * PAGE_SIZE);
     if (!memory_alloc_pages(mem->addr_space, user_stack_bottom, stack_num_pages, ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER | ARCH_PAGE_READ | ARCH_PAGE_WRITE))
         goto cleanup;
@@ -180,16 +206,6 @@ static uint8_t process_memory_init(process_memory_t* mem) {
     return 1;
 }
 
-static void process_memory_free(process_memory_t* mem) {
-    if (!mem)
-        return;
-
-    if (mem->addr_space && mem->addr_space != arch_kernel_address_space())
-        arch_address_space_destroy(mem->addr_space);
-
-    kstack_free(mem->kernel_stack_bottom);
-}
-
 static uint8_t process_sched_init(process_sched_t* sched) {
     if (!sched)
         return 0;
@@ -218,9 +234,6 @@ static uint8_t process_files_init(process_files_t* files, pid_t ppid) {
     return 1;
 }
 
-static void process_files_free(process_files_t* files) {
-    kfree(files->cwd);
-}
 
 static uint8_t process_stats_init(process_stats_t* stats) {
     if (!stats)
@@ -278,7 +291,7 @@ static process_t* process_alloc(const char* name, pid_t ppid) {
     process_t* process = kzmalloc(sizeof(process_t));
     if (!process)
         return NULL;
-    
+
     process->pid = process_alloc_pid();
     if (process->pid == PROC_INVALID_PID)
         goto cleanup;
@@ -303,7 +316,7 @@ static process_t* process_alloc(const char* name, pid_t ppid) {
 
     if (!process_stats_init(&process->stats))
         goto cleanup;
-    
+
     return process;
 
 cleanup:
@@ -314,6 +327,9 @@ cleanup:
 uint8_t process_init(void) {
     process_vector = vector_create(sizeof(process_t*));
     if (process_vector.capacity == 0)
+        return 0;
+
+    if (!kstack_init())
         return 0;
 
     return 1;
@@ -366,7 +382,7 @@ process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t p
     process_t* proc = process_alloc(name, ppid);
     if (!proc)
         return NULL;
-
+    
     proc->mem.addr_space = arch_kernel_address_space();
     proc->sched.priority = priority;
 
@@ -376,20 +392,8 @@ process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t p
         process_free(proc);
         return NULL;
     }
-
+   
     return proc;
-}
-
-void process_free(process_t* process) {
-    if (!process)
-        return;
-    
-    process_files_free(&process->files);
-    process_lifecycle_free(&process->lifecycle);
-    process_memory_free(&process->mem);
-    arch_context_free(process->ctx);
-    kfree(process->name);
-    kfree(process);
 }
 
 process_t* process_lookup(pid_t pid) {
@@ -420,3 +424,6 @@ _Noreturn void process_exit(int exit_status) {
     scheduler_exit_current();
 }
 
+process_t* process_get_current(void) {
+    return scheduler_get_current();
+}

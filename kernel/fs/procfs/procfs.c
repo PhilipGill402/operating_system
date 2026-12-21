@@ -181,7 +181,7 @@ int proc_add_child(fs_node_t* dir, proc_file_t* child) {
     proc_dir_t* proc = (proc_dir_t*)dir->device;
     if (!proc) return 0;
 
-    if (proc->child_count >= MAX_PROCESSES) return 0;
+    if (proc->child_count >= PROC_MAX_PROCESSES) return 0;
 
     proc->children[proc->child_count++] = child;
 
@@ -207,21 +207,6 @@ fs_dirent_t* proc_readdir(fs_node_t* node, uint32_t index) {
 
             return dent;
         } 
-    }
-    
-    for (uint32_t i = 0; i < MAX_PROCESSES; i++) {
-        if (!process_table[i])
-            continue;
-        
-        if (seen == index) {
-            uint32_t pid = process_table[i]->pid;
-            uint_to_str(pid, dent->name);
-            dent->inode = pid;
-            
-            return dent;
-        }
-
-        seen++;
     }
     
     kfree(dent);
@@ -288,7 +273,7 @@ fs_node_t* proc_finddir(fs_node_t* node, char* name) {
         return NULL;
     }
     
-    process_t* process = process_table[pid];
+    process_t* process = process_lookup((pid_t)pid);
     if (!process) 
         return NULL;
 

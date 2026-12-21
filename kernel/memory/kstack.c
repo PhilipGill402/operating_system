@@ -3,6 +3,8 @@
 #include "memory/heap.h"
 #include <arch/memory/memory_map.h>
 
+#include <log.h>
+
 static uint8_t* kstack_bitmap = NULL;
 static size_t kstack_bitmap_size = 0;
 static size_t kstack_bitmap_num_slots = 0;
@@ -40,7 +42,7 @@ static uint8_t kstack_bitmap_get(size_t slot) {
 
 uint8_t kstack_init(void) {
     kstack_slot_size = arch_kstack_size + PAGE_SIZE;
-    kstack_bitmap_num_slots = arch_kstack_region_size / slot_size;
+    kstack_bitmap_num_slots = arch_kstack_region_size / kstack_slot_size;
     kstack_bitmap_size = (kstack_bitmap_num_slots + 7) / 8;
 
     kstack_bitmap = kzmalloc(kstack_bitmap_size);
@@ -62,7 +64,7 @@ uintptr_t kstack_alloc(void) {
             return kstack_bottom;
         }
     }
-
+    
     return 0;
 }
 

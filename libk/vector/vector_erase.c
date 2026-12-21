@@ -1,6 +1,6 @@
 #include "vector.h"
 
-void erase(vector_t* vec, int index){
+void vector_erase(vector_t* vec, int index){
     if (index >= vector_size(vec)){
         return;
     }

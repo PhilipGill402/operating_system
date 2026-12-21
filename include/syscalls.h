@@ -4,24 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include <errno.h>
-#include <sys/io.h>
-#include <sys/signals.h>
-#include <sys/mman.h>
-#include <sys/fb.h>
-#include <string.h>
-
 #include <arch/exec/proc.h>
-#include <arch/memory/paging.h>
-#include <arch/memory/memory_map.h>
-
-#include "memory/physical_allocator.h"
-#include "io/framebuffer.h"
-#include "exec/process.h"
-#include "exec/scheduler.h"
-#include "exec/elf.h"
-#include "timer.h"
-#include "fs/fs.h"
 
 #define USER_FB_VADDR 0
 

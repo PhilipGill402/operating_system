@@ -1,5 +1,5 @@
 #include <vector.h>
 
-int vector_size(const vector_t* vec) {
+size_t vector_size(const vector_t* vec) {
     return vec->size;
 }

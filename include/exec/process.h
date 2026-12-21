@@ -3,7 +3,9 @@
 
 #include <stdint.h>
 #include <stddef.h>
-
+#include <vector.h>
+#include <arch/memory/paging.h>
+#include <arch/exec/proc.h>
 #include "exec/elf_types.h"
 #include "fs/fs_types.h"
 
@@ -22,6 +24,7 @@ typedef enum {
     PROC_RUNNING,
     PROC_BLOCKED,
     PROC_ZOMBIE,
+    PROC_TERMINATED,
 } proc_state_t;
 
 typedef struct process_lifecycle {
@@ -74,12 +77,10 @@ typedef struct process {
 } process_t;
 
 uint8_t process_init(void);
-process_t* process_alloc_user(const char* name, pid_t ppid);
+process_t* process_alloc_user(const char* path, int argc, const char* const* argv, pid_t ppid);
 process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t priority, pid_t ppid);
-void process_free(void);
 process_t* process_lookup(pid_t pid);
-void process_register(process_t* proc);
-void process_unregister(process_t* proc);
+process_t* process_get_current(void);
 _Noreturn void process_exit(int exit_status);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_
