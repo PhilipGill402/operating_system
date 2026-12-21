@@ -1,11 +1,83 @@
+#include <queue.h>
+#include <arch/asm/helpers.h>
+#include "exec/process.h"
 #include "exec/scheduler.h"
 
-#include "fs/fs.h"
-#include <arch/exec/user_mode.h>
-#include "exec/process.h"
+static queue_t ready_queue;
+static process_t* current_process;
+static process_t* idle_process;
+static uint8_t scheduling_started;
+static uint8_t reschedule_requested;
 
-#include <arch/memory/paging.h>
-#include <arch/memory/memory_map.h>
+static void scheduler_idle_entry(void) {
+    arch_enable_interrupts(); 
+    for (;;) {
+        arch_cpu_idle();
+    }
+}
+
+uint8_t scheduler_init(void) {
+    ready_queue = queue_create(sizeof(process_t*));
+    if (ready_queue.capacity == 0)
+        return 0;
+
+    current_process = NULL;
+    
+    idle_process = process_alloc_kernel("IDLE", scheduler_idle_entry, 1, PROC_INVALID_PID);
+    if (!idle_process)
+        return 0;
+
+    scheduling_started = 0;
+    reschedule_requested = 0;
+
+    return 1;
+}
+
+_Noreturn void scheduler_start(void);
+
+uint8_t scheduler_admit(process_t* proc) {
+    if (!proc)
+        return 0;
+
+    if (proc->lifecycle.state != PROC_NEW)
+        return 0;
+
+    if (!proc->ctx)
+        return 0;
+
+    if (proc == idle_process)
+        return 0;
+
+    enqueue(&ready_queue, &proc);
+    proc->lifecycle.state = PROC_READY;
+
+    return 1;
+}
+
+process_t* scheduler_get_current(void) {
+    return current_process;
+}
+
+void scheduler_schedule(void) {
+    process_t* outgoing = scheduler_get_current();
+
+    if (outgoing->lifecycle.state == PROC_RUNNING && outgoing != idle_process) {
+        outgoing->lifecycle.state = PROC_READY;
+        enqueue(&ready_queue, &outgoing);
+    }
+
+    process_t* incoming = queue_empty(&ready_queue) ? idle_process : *(process_t**)dequeue(&ready_queue);
+    incoming->lifecycle.state = PROC_RUNNING;
+    current_process = incoming;
+    
+    arch_context_switch(outgoing->ctx, incoming->ctx);
+}
+
+void scheduler_yield(void);
+_Noreturn void scheduler_exit_current(void);
+void scheduler_block_current(void);
+uint8_t scheduler_wake(process_t* proc);
+void scheduler_tick(void);
 
 extern void riscv_trap_entry(void);
 

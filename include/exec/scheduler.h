@@ -2,19 +2,17 @@
 #define INCLUDE_EXEC_SCHEDULER_H_
 
 #include <stdint.h>
-#include <queue.h>
+#include "exec/process.h"
 
-#include <arch/exec/proc.h>
-
-typedef struct process process_t;
-
-process_t* dequeue_ready(void);
-void scheduler_init(void);
-void schedule_and_enter(void);
-void schedule(void);
-void process_wake_blocked(void);
-void check_pending_signals(process_t* proc);
-
-extern queue_t current_processes;
+uint8_t scheduler_init(void);
+_Noreturn void scheduler_start(void);
+uint8_t scheduler_admit(process_t* proc);
+process_t* scheduler_get_current(void);
+void scheduler_schedule(void);
+void scheduler_yield(void);
+_Noreturn void scheduler_exit_current(void);
+void scheduler_block_current(void);
+uint8_t scheduler_wake(process_t* proc);
+void scheduler_tick(void);
 
 #endif // !INCLUDE_EXEC_SCHEDULER_H_

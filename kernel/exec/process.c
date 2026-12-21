@@ -1,4 +1,6 @@
 #include <vector.h>
+#include <stdlib.h>
+#include <helpers.h>
 #include <arch/asm/helpers.h>
 #include <arch/memory/paging.h>
 #include <arch/memory/memory_map.h>
@@ -7,20 +9,112 @@
 #include "exec/elf.h"
 #include "memory/kstack.h"
 #include "memory/heap.h"
-
 #include "exec/process.h"
-
-#include <helpers.h>
-
-// forward declaration to avoid circular dependency
-fs_node_t* resolve_path(const char* path, fs_node_t* cwd);
+#include "exec/scheduler.h"
+#include "fs/fs.h"
 
 static vector_t process_vector;
 static pid_t next_pid = 0;
 
+static process_t* process_get_current(void) {
+    return scheduler_get_current();
+}
+
+static uint8_t process_remove_child(process_t* parent, pid_t cpid) {
+    if (!parent)
+        return 0;
+    
+    for (size_t i = 0; i < vector_size(&parent->lifecycle.children); ++i) {
+        pid_t pid = *(pid_t*)vector_get(&parent->lifecycle.children, i);
+        if (pid == cpid) {
+            vector_erase(&parent->lifecycle.children, i);
+            return 1;
+        }
+    }
+    
+    return 0;
+}
+
+static uint8_t process_reparent(pid_t cpid, pid_t ppid) {
+    process_t* child = process_lookup(cpid);
+    process_t* parent = process_lookup(ppid);
+
+    if (!child || !parent)
+        return 0;
+
+    process_t* old_parent = process_lookup(child->lifecycle.parent);
+    if (!old_parent)
+        return 0;
+
+    if (parent == old_parent)
+        return 1;
+    
+    vector_push_back(&parent->lifecycle.children, &cpid);
+
+    if (!process_remove_child(old_parent, cpid))
+        return 0;
+
+    child->lifecycle.parent = ppid;
+    return 1;
+}
+
+static uint8_t process_reap(process_t* proc) {
+    if (!proc)
+        return 0;
+
+    if (proc == process_get_current())
+        return 0;
+
+    if (proc->lifecycle.state != PROC_ZOMBIE)
+        return 0;
+
+    if (!vector_empty(&proc->lifecycle.children))
+        return 0;
+    
+    process_t* parent = process_lookup(proc->lifecycle.parent);
+    if (!parent)
+        return 0;
+
+    if (!process_remove_child(parent, proc->pid))
+        return 0;
+
+    if (!process_unregister(proc))
+        return 0;
+    
+    process_free(proc);
+
+    return 1;
+}
+
 static void process_user_bootstrap(void) {
     process_t* proc = process_get_current();
     arch_return_to_user(proc->mem.trapframe);
+}
+
+static pid_t process_alloc_pid(void) {
+    pid_t pid = next_pid;
+    ++next_pid;
+
+    return pid;
+}
+
+static void process_register(process_t* proc) {
+    if (!proc)
+        return;
+
+    vector_push_back(&process_vector, &proc);
+}
+
+static void process_unregister(process_t* process) {
+    for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
+        process_t* proc = *(process_t**)vector_get(&process_vector, idx);
+        if (proc == process) {
+            vector_erase(&process_vector, idx);
+            return 1;
+        }
+    }
+
+    return 0;
 }
 
 static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid) {
@@ -61,6 +155,7 @@ static uint8_t process_user_memory_init(process_memory_t* mem) {
         goto cleanup;
 
     mem->user_stack_top = user_stack_top;
+    mem->user_stack_bottom = user_stack_bottom;
 
     mem->heap_start = arch_user_heap_start;
     mem->heap_break = arch_user_heap_start;
@@ -92,8 +187,6 @@ static void process_memory_free(process_memory_t* mem) {
     if (mem->addr_space && mem->addr_space != arch_kernel_address_space())
         arch_address_space_destroy(mem->addr_space);
 
-    arch_trapframe_destroy(mem->trapframe);
-
     kstack_free(mem->kernel_stack_bottom);
 }
 
@@ -121,9 +214,6 @@ static uint8_t process_files_init(process_files_t* files, pid_t ppid) {
             return 0;
         files->cwd = fs_node_clone(parent->files.cwd);
     }
-
-    if (!files->cwd)
-        return 0;
 
     return 1;
 }
@@ -181,36 +271,6 @@ static uint8_t process_init_user_args(process_t* proc, int argc, const char* con
     return 1;
 }
 
-static pid_t process_alloc_pid(void) {
-    pid_t pid = next_pid;
-    ++next_pid;
-
-    return pid;
-}
-
-static uint8_t process_register(process_t* proc) {
-    if (!proc)
-        return 0;
-    
-    // process is already registered
-    if (process_lookup(proc->pid))
-        return 0;
-
-    vector_push_back(&process_vector, &proc);
-
-    return 1;
-}
-
-static void process_unregister(process_t* process) {
-    for (size_t idx = 0; idx < vector_size(&process_vector); ++idx) {
-        process_t* proc = *(process_t**)vector_get(&process_vector, idx);
-        if (proc == process) {
-            vector_erase(&process_vector, idx);
-            break;
-        }
-    }
-}
-
 static process_t* process_alloc(const char* name, pid_t ppid) {
     if (!name)
         return NULL;
@@ -247,10 +307,7 @@ static process_t* process_alloc(const char* name, pid_t ppid) {
     return process;
 
 cleanup:
-    process_lifecycle_free(&process->lifecycle);
-    process_memory_free(&process->mem);
-    kfree(process->name); 
-    kfree(process);
+    process_free(process);
     return NULL;
 }
 
@@ -326,11 +383,11 @@ process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t p
 void process_free(process_t* process) {
     if (!process)
         return;
-
+    
+    process_files_free(&process->files);
     process_lifecycle_free(&process->lifecycle);
     process_memory_free(&process->mem);
-    process_files_free(&process->files);
-    arch_context_destroy(process->ctx);
+    arch_context_free(process->ctx);
     kfree(process->name);
     kfree(process);
 }
@@ -343,5 +400,23 @@ process_t* process_lookup(pid_t pid) {
     }
 
     return NULL;
+}
+
+_Noreturn void process_exit(int exit_status) {
+    process_t* proc = process_get_current();
+    if (!proc)
+        panic("trying to exit from NULL process\n");
+
+    // reparent
+    while (!vector_empty(&proc->lifecycle.children)) {
+        pid_t cpid = *(pid_t*)vector_get(&proc->lifecycle.children, 0);
+        if (!process_reparent(cpid, 0))
+            panic("failed to reparent child process\n");
+    }
+
+    proc->lifecycle.exit_status = exit_status;
+    proc->lifecycle.state = PROC_ZOMBIE;
+
+    scheduler_exit_current();
 }
 

@@ -36,6 +36,7 @@ typedef struct process_memory {
     arch_trapframe_t* trapframe;
     uintptr_t kernel_stack_bottom;
     uintptr_t user_stack_top;
+    uintptr_t user_stack_bottom;
     uintptr_t heap_start;
     uintptr_t heap_break;
     uintptr_t heap_mapped_end;
@@ -74,11 +75,11 @@ typedef struct process {
 
 uint8_t process_init(void);
 process_t* process_alloc_user(const char* name, pid_t ppid);
-process_t* process_alloc_kernel(const char* name, pid_t ppid);
+process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t priority, pid_t ppid);
 void process_free(void);
 process_t* process_lookup(pid_t pid);
-process_t* process_get_current(void);
 void process_register(process_t* proc);
 void process_unregister(process_t* proc);
+_Noreturn void process_exit(int exit_status);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_
