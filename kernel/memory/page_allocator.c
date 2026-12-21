@@ -46,6 +46,39 @@ cleanup:
     return 0;
 }
 
+uint8_t memory_copy_to_space(arch_address_space_t* addr_space, uintptr_t vaddr, const void* buffer, size_t size) {
+    if (!addr_space || !vaddr || !buffer)
+        return 0;
+
+    if (vaddr + size < vaddr)
+        return 0;
+
+    uintptr_t offset = 0; 
+    while (size > 0) {
+        uintptr_t current_vaddr = vaddr + offset;
+        uintptr_t page_start = ALIGN_DOWN(current_vaddr, PAGE_SIZE);
+        size_t page_offset = current_vaddr - page_start;
+
+        uintptr_t phys = arch_virt_to_phys(addr_space, page_start);
+        if (!phys)
+            return 0;
+
+        void* dst = arch_phys_temp_map(phys);
+        if (!dst)
+            return 0;
+        
+        size_t page_remaining = PAGE_SIZE - page_offset;
+        size_t bytes = size > page_remaining ? page_remaining : size;
+        memcpy((uint8_t*)dst + page_offset, (const uint8_t*)buffer + offset, bytes);
+        arch_phys_temp_unmap(dst);
+
+        size -= bytes;
+        offset += bytes;
+    }    
+
+    return 1;
+}
+
 void memory_free_pages(arch_address_space_t* addr_space, uintptr_t vaddr, size_t num_pages) {
     if (!addr_space)
         return;
