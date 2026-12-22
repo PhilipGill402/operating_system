@@ -129,7 +129,44 @@ _Noreturn void scheduler_exit_current(void) {
     panic("zombie process resumed execution\n");
 }
 
-void scheduler_block_current(void);
-uint8_t scheduler_wake(process_t* proc);
+void scheduler_block_current(void) {
+    if (!scheduling_started)
+        return;
+
+    if (!current_process)
+        return;
+    
+    if (current_process->lifecycle.state != PROC_RUNNING)
+        return;
+
+    if (current_process == idle_process)
+        return;
+
+    uintptr_t irq_state = arch_interrupt_save();
+
+    current_process->lifecycle.state = PROC_BLOCKED;
+
+    scheduler_schedule();
+
+    arch_interrupt_restore(irq_state);
+}
+
+uint8_t scheduler_wake(process_t* proc) {
+    if (!proc)
+        return 0;
+
+    if (proc->lifecycle.state != PROC_BLOCKED)
+        return 0;
+    
+    uintptr_t irq_state = arch_interrupt_save();
+
+    proc->lifecycle.state = PROC_READY;
+    enqueue(&ready_queue, &proc);
+
+    arch_interrupt_restore(irq_state);
+
+    return 1;
+}
+
 void scheduler_tick(void);
 

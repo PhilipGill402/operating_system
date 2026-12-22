@@ -24,6 +24,7 @@
 #define SYS_EXECVE      59
 #define SYS_EXIT        60
 #define SYS_DUP2        63
+#define SYS_GETPPID     64
 #define SYS_MMAP        90
 #define SYS_MUNMAP      91
 #define SYS_GETDENTS    141

@@ -44,6 +44,30 @@ static uint64_t kernel_flags_to_riscv_flags(uint64_t flags) {
     return riscv_flags;
 }
 
+static uint32_t riscv_flags_to_kernel_flags(uint64_t flags) {
+    uint32_t kernel_flags = 0;
+    
+    if (flags & PTE_V)
+        kernel_flags |= ARCH_PAGE_PRESENT;
+
+    if (flags & PTE_OWNED)
+        kernel_flags |= ARCH_PAGE_OWNED;
+
+    if (flags & PTE_W)
+        kernel_flags |= ARCH_PAGE_WRITE;
+    
+    if (flags & PTE_R)
+        kernel_flags |= ARCH_PAGE_READ;
+
+    if (flags & PTE_X)
+        kernel_flags |= ARCH_PAGE_EXECUTE;
+
+    if (flags & PTE_U)
+        kernel_flags |= ARCH_PAGE_USER;
+
+    return kernel_flags;
+}
+
 static uintptr_t riscv_alloc_page_table() {
     uintptr_t page_table = pmm_alloc_frame();
     if (!page_table)
@@ -281,4 +305,17 @@ void arch_debug_mapping(arch_address_space_t* space, uintptr_t virt) {
     log_debug("VA  %lx\n", virt);
     log_debug("PTE %lx\n", *pte);
     log_debug("PA  %lx\n", PTE_PHYS(*pte));
+}
+
+uint8_t arch_page_get_flags(arch_address_space_t* addr_space, uintptr_t vaddr, uint32_t* flags) {
+    if (!addr_space || !flags)
+        return 0;
+
+    uint64_t* pte = riscv_walk_page_table(addr_space->root_pt, vaddr, 0);
+    if (!pte)
+        return 0;
+
+    *flags = riscv_flags_to_kernel_flags(*pte);
+
+    return 1;
 }

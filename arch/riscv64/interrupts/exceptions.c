@@ -1,5 +1,5 @@
 #include "interrupts/exceptions.h"
-#include "syscalls.h"
+#include "syscalls/syscalls.h"
 #include "exec/process.h"
 #include <arch/asm/helpers.h>
 #include <stdio.h>

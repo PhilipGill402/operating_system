@@ -36,5 +36,6 @@ uintptr_t arch_page_unmap(arch_address_space_t* space, uintptr_t virt);
 uintptr_t arch_virt_to_phys(arch_address_space_t* addr_space, uintptr_t virt);
 void* arch_phys_temp_map(uintptr_t phys);
 void arch_phys_temp_unmap(void* virt);
+uint8_t arch_page_get_flags(arch_address_space_t* addr_space, uintptr_t vaddr, uint32_t* flags);
 
 #endif // !INCLUDE_ARCH_MEMORY_PAGING_H_

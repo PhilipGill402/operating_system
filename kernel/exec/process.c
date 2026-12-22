@@ -14,11 +14,8 @@
 #include "exec/scheduler.h"
 #include "fs/fs.h"
 
-#include <log.h>
-
 static vector_t process_vector;
 static pid_t next_pid = 0;
-
 
 static void process_memory_free(process_memory_t* mem) {
     if (!mem)
@@ -35,10 +32,13 @@ static void process_lifecycle_free(process_lifecycle_t* lifecycle) {
         return;
 
     vector_free(&lifecycle->children);
+    wait_queue_destroy(&lifecycle->children_wq);
+
     lifecycle->state = PROC_TERMINATED;
 }
 
 static void process_files_free(process_files_t* files) {
+    vector_free(&files->fds);
     kfree(files->cwd);
 }
 
@@ -160,6 +160,9 @@ static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid
     if (lifecycle->children.capacity == 0)
         return 0;
 
+    if (!wait_queue_init(&lifecycle->children_wq))
+        return 0;
+
     lifecycle->state = PROC_NEW;
     lifecycle->exit_status = 0;
 
@@ -220,7 +223,9 @@ static uint8_t process_files_init(process_files_t* files, pid_t ppid) {
     if (!files)
         return 0;
 
-    memset(files->fds, 0, sizeof(files->fds));
+    files->fds = vector_create(sizeof(file_desc_t));
+    if (files->fds.capacity == 0)
+        return 0;
 
     if (ppid == PROC_INVALID_PID) {
         files->cwd = fs_node_clone(fs_root);
@@ -417,6 +422,10 @@ _Noreturn void process_exit(int exit_status) {
         if (!process_reparent(cpid, 0))
             panic("failed to reparent child process\n");
     }
+    
+    process_t* parent = process_lookup(proc->lifecycle.parent);
+    if (parent)
+        wait_queue_wake_all(&parent->lifecycle.children_wq);
 
     proc->lifecycle.exit_status = exit_status;
     proc->lifecycle.state = PROC_ZOMBIE;
@@ -427,3 +436,38 @@ _Noreturn void process_exit(int exit_status) {
 process_t* process_get_current(void) {
     return scheduler_get_current();
 }
+
+pid_t process_waitpid(pid_t cpid, int* status) {
+    uintptr_t irq_state = arch_interrupt_save();
+    
+    process_t* child = process_lookup(cpid);
+    if (!child)
+        goto cleanup;
+
+    process_t* parent = process_get_current();
+    if (!parent)
+        goto cleanup;
+
+    if (child->lifecycle.parent != parent->pid)
+        goto cleanup; 
+
+    while (child->lifecycle.state != PROC_ZOMBIE) {
+        if (!wait_queue_wait(&parent->lifecycle.children_wq))
+            goto cleanup;
+    }
+
+    if (!process_reap(child))
+        goto cleanup;
+
+    if (status)
+        *status = child->lifecycle.exit_status;
+
+    arch_interrupt_restore(irq_state);
+
+    return cpid;
+
+cleanup:
+    arch_interrupt_restore(irq_state);
+    return PROC_INVALID_PID;
+}
+

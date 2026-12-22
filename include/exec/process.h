@@ -7,16 +7,17 @@
 #include <arch/memory/paging.h>
 #include <arch/exec/proc.h>
 #include "exec/elf_types.h"
+#include "exec/wait_queue.h"
 #include "fs/fs_types.h"
 
 #define PROC_MAX_FDS 128
 #define PROC_MAX_ARGV 32
 #define PROC_MAX_CHILDREN 64
-#define PROC_INVALID_PID 255
+#define PROC_INVALID_PID -1 
 #define PROC_MAX_PROCESSES 64
 #define PROC_DEFAULT_PRIORITY 16
 
-typedef uint16_t pid_t;
+typedef int16_t pid_t;
 
 typedef enum {
     PROC_NEW,
@@ -30,6 +31,7 @@ typedef enum {
 typedef struct process_lifecycle {
     pid_t parent;
     vector_t children;
+    wait_queue_t children_wq;
     proc_state_t state;
     int exit_status;
 } process_lifecycle_t;
@@ -52,7 +54,7 @@ typedef struct process_sched {
 } process_sched_t;
 
 typedef struct process_files {
-    file_desc_t fds[PROC_MAX_FDS];
+    vector_t fds;
     fs_node_t* cwd;
 } process_files_t;
 
@@ -81,6 +83,7 @@ process_t* process_alloc_user(const char* path, int argc, const char* const* arg
 process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t priority, pid_t ppid);
 process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);
+pid_t process_waitpid(pid_t cpid, int* status);
 _Noreturn void process_exit(int exit_status);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_

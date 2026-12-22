@@ -3,8 +3,6 @@
 #include <helpers.h>
 #include <string.h>
 
-#include <log.h>
-
 void* phys_to_virt(uintptr_t phys) {
     return (void*)(phys + arch_kernel_offset);
 }
@@ -59,5 +57,40 @@ uint8_t memory_copy_from_user(void* kernel_dst, void* user_src, size_t size, arc
         kernel_dst = (uint8_t*)kernel_dst + bytes_to_copy;
     } 
 
+    return 1;
+}
+
+uint8_t memory_validate_user_range(uintptr_t addr, size_t size, arch_address_space_t* addr_space, uint32_t required_flags) { 
+    required_flags |= ARCH_PAGE_PRESENT | ARCH_PAGE_USER;
+    
+    uintptr_t start = addr;
+    uintptr_t end = addr + size;
+    
+    // check overflow
+    if (end < addr)
+        return 0;
+    
+    // check address range fits in user virt range
+    if (start < arch_user_virt_start || end > arch_user_virt_end)
+        return 0;
+    
+    // check page flags
+    uintptr_t vaddr = addr;
+    while (size > 0) {
+        uint32_t flags = 0;
+        if (!arch_page_get_flags(addr_space, vaddr, &flags))
+            return 0;
+        
+        if ((flags & required_flags) != required_flags)
+            return 0;
+
+        uintptr_t page_offset = vaddr % PAGE_SIZE;
+        size_t remaining_in_page = PAGE_SIZE - page_offset;
+        size_t increment = size > remaining_in_page ? remaining_in_page : size;
+
+        vaddr += increment;
+        size -= increment;
+    }
+    
     return 1;
 }

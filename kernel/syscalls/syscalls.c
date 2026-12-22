@@ -1,0 +1,32 @@
+#include "syscalls/syscalls.h"
+#include "syscalls/proc.h"
+#include "syscalls/file.h"
+#include <arch/exec/proc.h>
+#include <arch/asm/helpers.h>
+#include <log.h>
+
+void syscall_handler(arch_trapframe_t* tf) {
+    uintptr_t irq_state = arch_interrupt_save();
+
+    uint64_t sys_num = arch_trapframe_get_arg(tf, 1);
+    uint64_t arg1 = arch_trapframe_get_arg(tf, 2);
+    uint64_t arg2 = arch_trapframe_get_arg(tf, 3);
+    uint64_t arg3 = arch_trapframe_get_arg(tf, 4);
+    uint64_t arg4 = arch_trapframe_get_arg(tf, 5);
+    uint64_t arg5 = arch_trapframe_get_arg(tf, 6);
+    uint64_t arg6 = arch_trapframe_get_arg(tf, 7);
+    uint64_t arg7 = arch_trapframe_get_arg(tf, 8);
+    uint32_t ret = 0;
+
+    switch(sys_num) {
+        case SYS_WAITPID: ret = (uint32_t)sys_waitpid(arg1, (int*)arg2); break;
+        case SYS_GETPID: ret = (uint32_t)sys_getpid(); break;
+        case SYS_GETPPID: ret = (uint32_t)sys_getppid(); break;
+        case SYS_YIELD: sys_yield(); break;
+        case SYS_EXIT: sys_exit(arg1); break;
+        case SYS_WRITE: ret = sys_write(arg1, (const void*)arg2, arg3);
+    }
+    
+    arch_trapframe_set_ret(tf, ret);
+    arch_interrupt_restore(irq_state);
+}
