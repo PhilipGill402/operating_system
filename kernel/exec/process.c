@@ -38,6 +38,11 @@ static void process_lifecycle_free(process_lifecycle_t* lifecycle) {
 }
 
 static void process_files_free(process_files_t* files) {
+    while (!vector_empty(&files->fds)) {
+        file_desc_t* file_desc = *(file_desc_t**)vector_pop_back(&files->fds);
+        fs_free_file_desc(file_desc);
+    } 
+
     vector_free(&files->fds);
     kfree(files->cwd);
 }
@@ -223,7 +228,7 @@ static uint8_t process_files_init(process_files_t* files, pid_t ppid) {
     if (!files)
         return 0;
 
-    files->fds = vector_create(sizeof(file_desc_t));
+    files->fds = vector_create(sizeof(file_desc_t*));
     if (files->fds.capacity == 0)
         return 0;
 

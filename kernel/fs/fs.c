@@ -57,7 +57,6 @@ int32_t fs_writefile(fs_node_t* node, char* buffer, uint32_t offset, uint32_t si
         return 0;
     }
         
-
     if (!node->writefile || node->flags == FS_DIR) {
         log_error("node->writefile is at %x and node->flags == FS_DIR = %d\n", node->writefile, node->flags == FS_DIR);        
         return 0;

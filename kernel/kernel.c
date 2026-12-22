@@ -58,8 +58,8 @@ void kernel_main(const kernel_boot_info_t* info) {
         panic("failed to initialize scheduler\n");
     log_debug("scheduler initialized\n");
     
-    const char* argv[] = { "test1", "hello", "world", NULL };
-    process_t* proc = process_alloc_user("/bin/test1.elf", 3, argv, PROC_INVALID_PID);
+    const char* argv[] = { "test", NULL };
+    process_t* proc = process_alloc_user("/bin/test", 1, argv, PROC_INVALID_PID);
     if (!proc)
         panic("failed to allocate kernel process\n");
 

@@ -7,7 +7,7 @@ void* phys_to_virt(uintptr_t phys) {
     return (void*)(phys + arch_kernel_offset);
 }
 
-uint8_t memory_copy_to_user(void* user_dst, void* kernel_src, size_t size, arch_address_space_t* addr_space) {
+uint8_t memory_copy_to_user(void* user_dst, const void* kernel_src, size_t size, arch_address_space_t* addr_space) {
     size_t remaining_size = size;
     uintptr_t addr = (uintptr_t)user_dst;
     while (remaining_size > 0) {
@@ -33,7 +33,7 @@ uint8_t memory_copy_to_user(void* user_dst, void* kernel_src, size_t size, arch_
     return 1;
 }
 
-uint8_t memory_copy_from_user(void* kernel_dst, void* user_src, size_t size, arch_address_space_t* addr_space) {
+uint8_t memory_copy_from_user(void* kernel_dst, const void* user_src, size_t size, arch_address_space_t* addr_space) {
     size_t remaining_size = size;
     uintptr_t addr = (uintptr_t)user_src;
     while (remaining_size > 0) {
@@ -58,6 +58,24 @@ uint8_t memory_copy_from_user(void* kernel_dst, void* user_src, size_t size, arc
     } 
 
     return 1;
+}
+
+uint8_t memory_copy_string_from_user(char* kernel_dst, const char* user_src, size_t max_size, arch_address_space_t* addr_space) {
+    if (!kernel_dst || !user_src || max_size == 0 || !addr_space)
+        return 0;
+
+    if ((uintptr_t)user_src + max_size < (uintptr_t)user_src)
+        return 0;
+    
+    for (size_t offset = 0; offset < max_size; ++offset) {
+        if (!memory_copy_from_user(&kernel_dst[offset], &user_src[offset], 1, addr_space))
+            return 0;
+
+        if (kernel_dst[offset] == '\0')
+            return 1;
+    }
+
+    return 0;
 }
 
 uint8_t memory_validate_user_range(uintptr_t addr, size_t size, arch_address_space_t* addr_space, uint32_t required_flags) { 

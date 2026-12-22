@@ -48,7 +48,7 @@ void arch_trapframe_destroy(arch_trapframe_t* tf) {
     kfree(tf); 
 }
 
-void arch_trapframe_set_ret(arch_trapframe_t* tf, uint32_t ret) {
+void arch_trapframe_set_ret(arch_trapframe_t* tf, uint64_t ret) {
     tf->a0 = ret;
 }
 
