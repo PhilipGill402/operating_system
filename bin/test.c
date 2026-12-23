@@ -50,20 +50,21 @@ void test_fork() {
     }
 
     if (child == 0) {
-        DEBUG(serial_fd, "child\n"); 
+        for (;;) {
+            DEBUG(serial_fd, "child\n"); 
+        } 
         exit(0);
     }
     
-    DEBUG(serial_fd, "parent\n");
-    yield();
-    DEBUG(serial_fd, "parent resumed\n");
 }
 
 int main() {
     serial_fd = open("/dev/serial", O_WRONLY, 0);
     test_fork();
 
-    for (;;) {}
+    for (;;) {
+        DEBUG(serial_fd, "parent\n");
+    }
 
     /* 
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);

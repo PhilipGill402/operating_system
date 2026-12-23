@@ -50,7 +50,8 @@ _Noreturn void scheduler_start(void) {
     process_t* first_process = queue_empty(&ready_queue) ? idle_process : *(process_t**)dequeue(&ready_queue);
     if (!first_process)
         panic("can't find a first process\n");
-
+    
+    first_process->sched.ticks_remaining = SCHED_QUANTUM_TICKS;
     first_process->lifecycle.state = PROC_RUNNING;
     current_process = first_process;
     scheduling_started = 1;
@@ -102,8 +103,11 @@ void scheduler_schedule(void) {
         
         outgoing->lifecycle.state = PROC_READY;
     }
-
+    
+    incoming->sched.ticks_remaining = SCHED_QUANTUM_TICKS;
     incoming->lifecycle.state = PROC_RUNNING;
+    ++incoming->stats.ctx_switches;
+
     current_process = incoming;
     
     arch_address_space_activate(incoming->mem.addr_space);
@@ -178,5 +182,25 @@ uint8_t scheduler_wake(process_t* proc) {
     return 1;
 }
 
-void scheduler_tick(void);
+void scheduler_tick(uint8_t from_user) {
+    if (!scheduling_started)
+        return;
+
+    if (!current_process)
+        return;
+
+    if (!from_user)
+        return;
+
+    ++current_process->stats.cpu_time;
+    if (current_process->sched.ticks_remaining > 0) 
+        --current_process->sched.ticks_remaining;
+
+    if (current_process->sched.ticks_remaining <= 0) {
+        if (!queue_empty(&ready_queue))
+            scheduler_schedule();
+        else
+            current_process->sched.ticks_remaining = SCHED_QUANTUM_TICKS;
+    }
+}
 
