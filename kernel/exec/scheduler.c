@@ -15,7 +15,6 @@ static arch_context_t* boot_context;
 
 static void scheduler_idle_entry(void) {
     arch_enable_interrupts();
-    log_debug("idle\n");
     for (;;) {
         scheduler_yield();
     }

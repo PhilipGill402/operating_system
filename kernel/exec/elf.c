@@ -170,7 +170,7 @@ static uint8_t elf_validate_segment(const elf64_phdr_t* ph, size_t size) {
     }
 
     if (writable && executable) {
-        log_error("segment is both writable and executable");
+        log_error("segment is both writable and executable\n");
         return 0;
     }
 

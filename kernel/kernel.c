@@ -61,7 +61,7 @@ void kernel_main(const kernel_boot_info_t* info) {
     const char* argv[] = { "test", NULL };
     process_t* proc = process_alloc_user("/bin/test", 1, argv, PROC_INVALID_PID);
     if (!proc)
-        panic("failed to allocate kernel process\n");
+        panic("failed to allocate init process\n");
 
     if (!scheduler_admit(proc))
         panic("failed to admit process\n");

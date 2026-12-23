@@ -4,28 +4,63 @@
 #include <stdlib.h>
 #include <stddef.h>
 
+#define DEBUG(x, msg) write(x, msg, strlen(msg))
+
+static int32_t serial_fd;
+
+intptr_t readline(int32_t fd, char* buffer, size_t size) {
+    if (size == 0)
+        return 0;
+
+    char c; 
+    intptr_t bytes_read = 0;
+    
+    while (bytes_read < size - 1) {
+        char c;
+        intptr_t ret = read(fd, &c, 1);
+
+        if (ret < 0) {
+            buffer[bytes_read] = '\0';
+            return -1;
+        }
+
+        if (ret == 0)
+            break;
+
+        if (c == '\n' || c == '\r' || c == '\0')
+            break;
+
+        buffer[bytes_read++] = c;
+
+        // echo
+        write(serial_fd, &c, 1);
+    }
+
+    buffer[bytes_read] = '\0';
+    
+    return bytes_read;
+}
+
 int main() {
-    int32_t serial_fd = open("/dev/serial", O_WRONLY, 0);
+    serial_fd = open("/dev/serial", O_WRONLY, 0);
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);
     if (input_fd < 0)
         return 0;
     
-    char buffer[512];
-    intptr_t bytes_read = read(input_fd, buffer, 512);
-    if (bytes_read < 0) {
-        strcpy(buffer, "error");
-        bytes_read = 6;
+    while (1) {
+        write(serial_fd, "\n>> ", 4);
+        char buffer[512];
+        intptr_t bytes_read = readline(input_fd, buffer, sizeof(buffer));
+        if (bytes_read < 0) {
+            strcpy(buffer, "error");
+            bytes_read = 5;
+            write(serial_fd, buffer, bytes_read);
+        }
+
+        if (strcmp(buffer, "exit") == 0)
+            break;
     }
-
-    (void)write(serial_fd, buffer, bytes_read);
-
-    bytes_read = read(input_fd, buffer, 512);
-    if (bytes_read < 0) {
-        strcpy(buffer, "error");
-        bytes_read = 6;
-    }
-
-    (void)write(serial_fd, buffer, bytes_read);
+    
 
     close(serial_fd);
     close(input_fd);
