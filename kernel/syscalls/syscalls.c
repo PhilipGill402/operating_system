@@ -28,6 +28,7 @@ void syscall_handler(arch_trapframe_t* tf) {
         case SYS_OPEN: ret = (uint64_t)sys_open((const char*)arg1, arg2, arg3); break;
         case SYS_CLOSE: ret = (uint64_t)sys_close(arg1); break;
         case SYS_GETCWD: ret = (uint64_t)sys_getcwd((char*)arg1, arg2); break;
+        case SYS_CHDIR: ret = (uint64_t)sys_chdir((const char*)arg1); break;
     }
     
     arch_trapframe_set_ret(tf, ret);

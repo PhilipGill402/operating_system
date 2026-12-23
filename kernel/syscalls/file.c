@@ -163,3 +163,22 @@ cleanup:
     stack_release(&node_stack);
     return NULL;
 }
+
+int32_t sys_chdir(const char* path) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("chdir called with NULL current process\n");
+
+    char kpath[128]; 
+    if (!memory_copy_string_from_user(kpath, path, 128, current_process->mem.addr_space))
+        return -1;
+
+    fs_node_t* new_cwd = resolve_path(kpath, current_process->files.cwd);
+    if (!new_cwd)
+        return -1;
+
+    kfree(current_process->files.cwd);
+    current_process->files.cwd = new_cwd;
+
+    return 0;
+}

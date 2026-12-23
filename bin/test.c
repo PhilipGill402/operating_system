@@ -7,6 +7,11 @@ int main() {
     int32_t serial_fd = open("/dev/serial", O_WRONLY, 0);
     
     char buffer[512];
+    
+    int ret = chdir("/proc");
+    if (ret < 0)
+        return 0;
+
     char* cwd = getcwd(buffer, 512);
     if (!cwd)
         return 0;
