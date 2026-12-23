@@ -14,9 +14,10 @@ static uint8_t reschedule_requested;
 static arch_context_t* boot_context;
 
 static void scheduler_idle_entry(void) {
-    arch_enable_interrupts(); 
+    arch_enable_interrupts();
+    log_debug("idle\n");
     for (;;) {
-        arch_halt();
+        scheduler_yield();
     }
 }
 
@@ -86,19 +87,29 @@ process_t* scheduler_get_current(void) {
 }
 
 void scheduler_schedule(void) {
+    uintptr_t irq_state = arch_interrupt_save();
+
     process_t* outgoing = scheduler_get_current();
 
-    if (outgoing->lifecycle.state == PROC_RUNNING && outgoing != idle_process) {
+    if (queue_empty(&ready_queue) && outgoing->lifecycle.state == PROC_RUNNING) {
+        arch_interrupt_restore(irq_state);
+        return;
+    }
+    
+    process_t* incoming = queue_empty(&ready_queue) ? idle_process : *(process_t**)dequeue(&ready_queue);
+    if (outgoing->lifecycle.state == PROC_RUNNING) {
+        if (outgoing != idle_process)
+            enqueue(&ready_queue, &outgoing);
+        
         outgoing->lifecycle.state = PROC_READY;
-        enqueue(&ready_queue, &outgoing);
     }
 
-    process_t* incoming = queue_empty(&ready_queue) ? idle_process : *(process_t**)dequeue(&ready_queue);
     incoming->lifecycle.state = PROC_RUNNING;
     current_process = incoming;
     
     arch_address_space_activate(incoming->mem.addr_space);
     arch_context_switch(outgoing->ctx, incoming->ctx);
+    arch_interrupt_restore(irq_state);
 }
 
 void scheduler_yield(void) {
