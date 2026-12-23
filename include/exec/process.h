@@ -54,7 +54,7 @@ typedef struct process_sched {
 } process_sched_t;
 
 typedef struct process_files {
-    vector_t fds;
+    file_desc_t* fds[PROC_MAX_FDS];
     fs_node_t* cwd;
 } process_files_t;
 

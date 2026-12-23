@@ -19,13 +19,15 @@ void syscall_handler(arch_trapframe_t* tf) {
     uint64_t ret = 0;
 
     switch(sys_num) {
-        case SYS_WAITPID: ret = (uint32_t)sys_waitpid(arg1, (int*)arg2); break;
-        case SYS_GETPID: ret = (uint32_t)sys_getpid(); break;
-        case SYS_GETPPID: ret = (uint32_t)sys_getppid(); break;
+        case SYS_WAITPID: ret = (uint64_t)sys_waitpid(arg1, (int*)arg2); break;
+        case SYS_GETPID: ret = (uint64_t)sys_getpid(); break;
+        case SYS_GETPPID: ret = (uint64_t)sys_getppid(); break;
         case SYS_YIELD: sys_yield(); break;
         case SYS_EXIT: sys_exit(arg1); break;
-        case SYS_WRITE: ret = sys_write(arg1, (const void*)arg2, arg3); break;
-        case SYS_OPEN: ret = sys_open((const char*)arg1, arg2, arg3); break;
+        case SYS_WRITE: ret = (uint64_t)sys_write(arg1, (const void*)arg2, arg3); break;
+        case SYS_OPEN: ret = (uint64_t)sys_open((const char*)arg1, arg2, arg3); break;
+        case SYS_CLOSE: ret = (uint64_t)sys_close(arg1); break;
+        case SYS_GETCWD: ret = (uint64_t)sys_getcwd((char*)arg1, arg2); break;
     }
     
     arch_trapframe_set_ret(tf, ret);

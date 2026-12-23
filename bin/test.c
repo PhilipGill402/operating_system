@@ -6,7 +6,12 @@
 int main() {
     int32_t serial_fd = open("/dev/serial", O_WRONLY, 0);
     
-    char msg[] = "hello world\n";
+    char buffer[512];
+    char* cwd = getcwd(buffer, 512);
+    if (!cwd)
+        return 0;
 
-    (void)write(serial_fd, msg, sizeof(msg));
+    (void)write(serial_fd, cwd, strlen(cwd));
+
+    close(serial_fd);
 }

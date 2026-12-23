@@ -4,10 +4,11 @@
 #include "fs/fs.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stack.h>
 
 #include <log.h>
 
-ssize_t sys_write(uint32_t fd, const void* buffer, size_t count) {
+ssize_t sys_write(int32_t fd, const void* buffer, size_t count) {
     if (count == 0)
         return 0;
 
@@ -18,14 +19,14 @@ ssize_t sys_write(uint32_t fd, const void* buffer, size_t count) {
     if (!memory_validate_user_range((uintptr_t)buffer, count, current_process->mem.addr_space, ARCH_PAGE_READ))
         return -1;
 
-    file_desc_t** entry = (file_desc_t**)vector_get(&current_process->files.fds, fd);
-    if (!entry)
+    if (fd < 0)
         return -1;
 
-    file_desc_t* file_desc = *entry;
+    file_desc_t* file_desc = current_process->files.fds[fd];    
+    if (!file_desc)
+        return -1;
 
     fs_node_t* node = file_desc->node;
-    log_debug("%s\n", node->name);
     if (!node)
         return -1;
     
@@ -60,15 +61,105 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
     fs_node_t* file = resolve_path(kpath, current_process->files.cwd);
     if (!file)
         return -1;
-
-    file_desc_t* file_desc = fs_create_file_desc(file, (uint32_t)flags);
-    if (!file_desc)
-        return -1;
     
-    size_t fd = vector_size(&current_process->files.fds);
-    vector_push_back(&current_process->files.fds, &file_desc);
+    int32_t fd = -1;
+    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+        file_desc_t* file_desc = current_process->files.fds[i];
+        if (!file_desc) {
+            fd = i;
+            file_desc_t* new_desc = fs_create_file_desc(file, fd, flags);
+            if (!new_desc)
+                return -1;
 
-    return (int32_t)fd;
+            current_process->files.fds[i] = new_desc;
+            break;
+        }
+    }
+
+    return fd;
 }
 
+int32_t sys_close(int32_t fd) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("close called with NULL current process\n");
+    
+    if (fd < 0)
+        return -1;
 
+    file_desc_t* file_desc = current_process->files.fds[fd];
+    if (!file_desc)
+        return -1;
+
+    fs_free_file_desc(file_desc);
+
+    return 0;
+}
+
+char* sys_getcwd(char* buffer, size_t size) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("getcwd called with NULL current_process\n");
+
+    if (!memory_validate_user_range((uintptr_t)buffer, size, current_process->mem.addr_space, ARCH_PAGE_WRITE))
+        return NULL;
+
+    char kbuffer[size];
+
+    stack_t node_stack = stack_create(sizeof(fs_node_t*));
+    if (node_stack.capacity == 0)
+        return NULL;
+    
+    fs_node_t* node = fs_node_clone(current_process->files.cwd);
+    if (!node)
+        goto cleanup;
+
+    while (strcmp(node->name, "/") != 0) {
+        stack_push(&node_stack, &node);
+        node = fs_parent(node);
+        if (!node)
+            goto cleanup;
+    }
+    
+    size_t num_written = 0;
+    do {
+        if (num_written >= size)
+            goto cleanup;
+
+        kbuffer[num_written++] = '/';
+
+        if (!stack_empty(&node_stack)) {
+            fs_node_t** entry = (fs_node_t**)stack_pop(&node_stack);
+            if (!entry)
+                goto cleanup;
+
+            fs_node_t* node = *entry;
+            if (!node)
+                goto cleanup;
+
+            size_t len = strlen(node->name);
+            if (len + num_written > size)
+                goto cleanup; 
+            
+            memcpy(kbuffer + num_written, node->name, len); 
+
+            num_written += len;
+
+            kfree(node);
+        }
+    } while (!stack_empty(&node_stack));
+
+    if (num_written + 1 > size)
+        goto cleanup;
+
+    kbuffer[num_written++] = '\0';
+
+    if (!memory_copy_to_user(buffer, kbuffer, num_written, current_process->mem.addr_space))
+        goto cleanup;
+    
+    return buffer;
+
+cleanup:
+    stack_release(&node_stack);
+    return NULL;
+}

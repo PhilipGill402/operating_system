@@ -22,22 +22,23 @@ fs_node_t* fs_node_clone(fs_node_t* node) {
     return clone;
 }
 
-file_desc_t* fs_create_file_desc(fs_node_t* node, uint32_t flags) {
-    file_desc_t* fd = kmalloc(sizeof(file_desc_t));
-    if (!fd)
+file_desc_t* fs_create_file_desc(fs_node_t* node, int32_t fd, uint32_t flags) {
+    file_desc_t* file_desc = kmalloc(sizeof(file_desc_t));
+    if (!file_desc)
         return NULL;
 
-    fd->node = fs_node_clone(node);
-    if (!fd->node) {
-        kfree(fd);
+    file_desc->node = fs_node_clone(node);
+    if (!file_desc->node) {
+        kfree(file_desc);
         return NULL;
     }
 
-    fd->offset = 0;
-    fd->flags = flags;
-    fd->num_refs = 1;
+    file_desc->fd = fd; 
+    file_desc->offset = 0;
+    file_desc->flags = flags;
+    file_desc->num_refs = 1;
 
-    return fd;
+    return file_desc;
 }
 
 void fs_free_file_desc(file_desc_t* fd) {

@@ -91,8 +91,8 @@ int main() {
     while (1) {
         char* user_argv[10] = { 0 };
         errno = 0; 
-        int ret = getcwd(cwd, MAX_BUFFER_LENGTH);
-        if (ret == -1) {
+        char* ret = getcwd(cwd, MAX_BUFFER_LENGTH);
+        if (ret == NULL) {
             perror("getcwd");
         }
          

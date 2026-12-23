@@ -34,12 +34,12 @@
 #define SYS_YIELD       202
 
 /* HELPERS */
-int32_t __sys0(uint64_t sys_num);
-int32_t __sys1(uint64_t sys_num, uint64_t arg1);
-int32_t __sys2(uint64_t sys_num, uint64_t arg1, uint64_t arg2);
-int32_t __sys3(uint64_t sys_num, uint64_t arg1, uint64_t arg2, uint64_t arg3);
-int32_t __sys4(uint64_t sys_num, uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4);
-int32_t __sys6(uint64_t sys_num, uint64_t arg1, uint64_t arg2, uint64_t arg3, uint64_t arg4, uint64_t arg5, uint64_t arg6);
+intptr_t __sys0(uintptr_t sys_num);
+intptr_t __sys1(uintptr_t sys_num, uintptr_t arg1);
+intptr_t __sys2(uintptr_t sys_num, uintptr_t arg1, uintptr_t arg2);
+intptr_t __sys3(uintptr_t sys_num, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3);
+intptr_t __sys4(uintptr_t sys_num, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t arg4);
+intptr_t __sys6(uintptr_t sys_num, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t arg4, uintptr_t arg5, uintptr_t arg6);
 
 /* SYS Calls */
 int32_t read(uint32_t fd, char* buffer, size_t count);
@@ -47,7 +47,7 @@ int32_t write(uint32_t fd, const char* buffer, size_t count);
 void exit(int32_t error_code);
 int32_t fork();
 int32_t execve(const char* path, const char* argv[]);
-int32_t getcwd(char* buffer, size_t size);
+char* getcwd(char* buffer, size_t size);
 int32_t chdir(const char* path);
 int32_t getpid();
 void* brk(void* new_addr);

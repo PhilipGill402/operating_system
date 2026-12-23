@@ -28,8 +28,12 @@ int32_t fork() {
     return (uint32_t)__sys0(SYS_FORK); 
 }
 
-int32_t getcwd(char* buffer, size_t size) {
-    return (uint32_t)__sys2(SYS_GETCWD, (uintptr_t)buffer, size);
+char* getcwd(char* buffer, size_t size) {
+    int64_t ret = __sys2(SYS_GETCWD, (uintptr_t)buffer, size); 
+    if (ret < 0)
+        ret = (intptr_t)NULL;
+
+    return (char*)ret;
 }
 
 int32_t getpid() {
