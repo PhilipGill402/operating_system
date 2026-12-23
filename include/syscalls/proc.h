@@ -10,5 +10,6 @@ pid_t sys_getppid(void);
 void sys_yield(void);
 _Noreturn void sys_exit(int status);
 pid_t sys_fork(const arch_trapframe_t* tf);
+int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv);
 
 #endif

@@ -41,7 +41,7 @@ intptr_t readline(int32_t fd, char* buffer, size_t size) {
     return bytes_read;
 }
 
-void test_fork() {
+void test_exec() {
     DEBUG(serial_fd, "MADE IT\n");
     int32_t child = fork();
     if (child < 0) {
@@ -50,21 +50,22 @@ void test_fork() {
     }
 
     if (child == 0) {
-        for (;;) {
-            DEBUG(serial_fd, "child\n"); 
-        } 
-        exit(0);
+        const char* argv[] = { "test1", NULL };
+         
+        if (execve("/bin/test1", argv) < 0)
+            DEBUG(serial_fd, "EXEC FAILED\n");
+        else
+            DEBUG(serial_fd, "SHOULD NOT MAKE IT HERE\n");
     }
     
 }
 
 int main() {
     serial_fd = open("/dev/serial", O_WRONLY, 0);
-    test_fork();
-
-    for (;;) {
-        DEBUG(serial_fd, "parent\n");
-    }
+    test_exec();
+    
+    DEBUG(serial_fd, "made it back to parent\n");
+    for (;;) {}
 
     /* 
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);

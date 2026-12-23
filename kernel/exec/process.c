@@ -323,7 +323,7 @@ static uint8_t process_stats_clone(const process_stats_t* parent_stats, process_
     return process_stats_init(child_stats);
 }
 
-static uint8_t process_init_user_args(process_t* proc, int argc, const char* const* argv, uintptr_t* initial_sp) {
+static uint8_t process_init_user_args(process_t* proc, arch_address_space_t* addr_space, int argc, const char* const* argv, uintptr_t* initial_sp) {
     if (!proc || !argv || !initial_sp)
         return 0;
 
@@ -336,7 +336,7 @@ static uint8_t process_init_user_args(process_t* proc, int argc, const char* con
         size_t len = strlen(argv[i]) + 1;
         sp -= len;
         
-        if (!memory_copy_to_space(proc->mem.addr_space, sp, argv[i], len))
+        if (!memory_copy_to_space(addr_space, sp, argv[i], len))
             return 0;
 
         arg_addresses[i] = sp;
@@ -349,10 +349,10 @@ static uint8_t process_init_user_args(process_t* proc, int argc, const char* con
     sp = ALIGN_DOWN(sp - metadata_size, 16);
     
     uintptr_t user_argc = (uintptr_t)argc; 
-    if (!memory_copy_to_space(proc->mem.addr_space, sp, &user_argc, sizeof(uintptr_t)))
+    if (!memory_copy_to_space(addr_space, sp, &user_argc, sizeof(uintptr_t)))
         return 0;
 
-    if (!memory_copy_to_space(proc->mem.addr_space, sp + sizeof(uintptr_t), arg_addresses, argv_size))
+    if (!memory_copy_to_space(addr_space, sp + sizeof(uintptr_t), arg_addresses, argv_size))
         return 0;
     
     *initial_sp = sp;
@@ -432,7 +432,7 @@ process_t* process_alloc_user(const char* path, int argc, const char* const* arg
         goto cleanup;
     
     uintptr_t initial_sp;
-    if (!process_init_user_args(proc, argc, argv, &initial_sp))
+    if (!process_init_user_args(proc, proc->mem.addr_space, argc, argv, &initial_sp))
         goto cleanup;
 
     proc->mem.trapframe = arch_trapframe_init(initial_sp, proc->img.entry);
@@ -588,5 +588,70 @@ cleanup:
     return NULL;
 }
 
-uint8_t process_exec(const char* path, int argc, const char* const* argv);
+uint8_t process_exec(process_t* process, arch_trapframe_t* tf, const char* path, int argc, const char* const* argv) {
+    if (!process || !path || !argv || !tf)
+        return 0;
 
+    if (argc < 1)
+        return 0;
+
+    char* new_name = NULL;
+    arch_address_space_t* new_addr_space = NULL;
+    fs_node_t* node = NULL;
+    elf_image_t new_img = { 0 };
+
+    new_name = kzmalloc(strlen(argv[0]) + 1);
+    if (!new_name)
+        goto cleanup;
+
+    strcpy(new_name, argv[0]);
+    
+    new_addr_space = arch_address_space_create();
+    if (!new_addr_space)
+        goto cleanup;
+        
+    node = resolve_path(path, process->files.cwd);
+    if (!node)
+        goto cleanup;
+    
+    if (!elf_load_from_file(node, new_addr_space, &new_img))
+        goto cleanup;
+
+    size_t stack_num_pages = 16; // TODO: this is initially 16 pages, eventually this will be able to grow but it isnt implemented yet 
+    uintptr_t user_stack_top = ALIGN_UP(arch_user_stack_start, PAGE_SIZE);
+    uintptr_t user_stack_bottom = user_stack_top - (stack_num_pages * PAGE_SIZE);
+    
+    process->mem.user_stack_top = user_stack_top;
+    process->mem.user_stack_bottom = user_stack_bottom;
+
+    if (!memory_alloc_pages(new_addr_space, user_stack_bottom, stack_num_pages, ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER | ARCH_PAGE_READ | ARCH_PAGE_WRITE))
+        goto cleanup;
+    
+    uintptr_t initial_sp;
+    if (!process_init_user_args(process, new_addr_space, argc, argv, &initial_sp))
+        goto cleanup;
+
+    process->mem.heap_start = arch_user_heap_start;
+    process->mem.heap_break = arch_user_heap_start;
+    process->mem.heap_mapped_end = arch_user_heap_start;
+    
+    arch_trapframe_reset(tf, initial_sp, new_img.entry);
+
+    process->img = new_img;
+    
+    kfree(process->name); 
+    process->name = new_name;
+    
+    arch_address_space_t* old_addr_space = process->mem.addr_space;
+    process->mem.addr_space = new_addr_space;
+    arch_address_space_activate(new_addr_space);
+    arch_address_space_destroy(old_addr_space);
+
+    return 1;
+
+cleanup:
+    kfree(new_name);
+    arch_address_space_destroy(new_addr_space);
+    kfree(node);
+    return 0;
+} 

@@ -3,5 +3,6 @@
 
 #define PROC_MAX_FDS 128
 #define PROC_MAX_ARGV 32
+#define PROC_MAX_ARGV_LENGTH 128
 
 #endif
