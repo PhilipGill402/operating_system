@@ -5,6 +5,9 @@
 #include "fs/fs_types.h"
 #include "exec/process.h"
 
+// TODO: change this to be dynamically allocated as our processes are
+#define PROC_MAX_PROCESSES 64
+
 typedef struct proc_file{
     fs_node_t* parent;
     char name[64];

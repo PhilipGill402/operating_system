@@ -17,9 +17,6 @@
 #include "fs/vfs.h"
 #include "fs/initrd.h"
 
-#define MAX_PATH_LENGTH 256
-#define MAX_FDS 128
-
 uint8_t fs_init(uintptr_t initrd_addr, size_t initrd_size);
 fs_node_t* resolve_path(const char* path, fs_node_t* cwd);
 fs_node_t* resolve_path_from(fs_node_t* start, const char* path);

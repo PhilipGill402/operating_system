@@ -4,17 +4,14 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <vector.h>
+#include <sys/limits/proc.h>
 #include <arch/memory/paging.h>
 #include <arch/exec/proc.h>
 #include "exec/elf_types.h"
 #include "exec/wait_queue.h"
 #include "fs/fs_types.h"
 
-#define PROC_MAX_FDS 128
-#define PROC_MAX_ARGV 32
-#define PROC_MAX_CHILDREN 64
 #define PROC_INVALID_PID -1 
-#define PROC_MAX_PROCESSES 64
 #define PROC_DEFAULT_PRIORITY 16
 
 typedef int16_t pid_t;

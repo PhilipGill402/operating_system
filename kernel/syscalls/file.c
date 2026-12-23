@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stack.h>
+#include <sys/limits/fs.h>
 
 #include <log.h>
 
@@ -54,8 +55,8 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
     if (!current_process)
         panic("open called with NULL current process");
     
-    char kpath[128];
-    if (!memory_copy_string_from_user(kpath, path, 128, current_process->mem.addr_space))
+    char kpath[FS_MAX_PATH_LENGTH];
+    if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space))
         return -1;
     
     fs_node_t* file = resolve_path(kpath, current_process->files.cwd);
@@ -103,8 +104,9 @@ char* sys_getcwd(char* buffer, size_t size) {
 
     if (!memory_validate_user_range((uintptr_t)buffer, size, current_process->mem.addr_space, ARCH_PAGE_WRITE))
         return NULL;
-
-    char kbuffer[size];
+    
+    size_t buf_size = size > FS_MAX_PATH_LENGTH ? FS_MAX_PATH_LENGTH : size;
+    char kbuffer[buf_size];
 
     stack_t node_stack = stack_create(sizeof(fs_node_t*));
     if (node_stack.capacity == 0)
@@ -123,7 +125,7 @@ char* sys_getcwd(char* buffer, size_t size) {
     
     size_t num_written = 0;
     do {
-        if (num_written >= size)
+        if (num_written >= buf_size)
             goto cleanup;
 
         kbuffer[num_written++] = '/';
@@ -138,7 +140,7 @@ char* sys_getcwd(char* buffer, size_t size) {
                 goto cleanup;
 
             size_t len = strlen(node->name);
-            if (len + num_written > size)
+            if (len + num_written > buf_size)
                 goto cleanup; 
             
             memcpy(kbuffer + num_written, node->name, len); 
@@ -169,8 +171,8 @@ int32_t sys_chdir(const char* path) {
     if (!current_process)
         panic("chdir called with NULL current process\n");
 
-    char kpath[128]; 
-    if (!memory_copy_string_from_user(kpath, path, 128, current_process->mem.addr_space))
+    char kpath[FS_MAX_PATH_LENGTH]; 
+    if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space))
         return -1;
 
     fs_node_t* new_cwd = resolve_path(kpath, current_process->files.cwd);

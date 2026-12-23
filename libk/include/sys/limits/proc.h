@@ -1,0 +1,7 @@
+#ifndef LIBK_INCLUDE_SYS_LIMITS_PROC_H_
+#define LIBK_INCLUDE_SYS_LIMITS_PROC_H_
+
+#define PROC_MAX_FDS 128
+#define PROC_MAX_ARGV 32
+
+#endif
