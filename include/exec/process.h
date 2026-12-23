@@ -78,9 +78,12 @@ typedef struct process {
 uint8_t process_init(void);
 process_t* process_alloc_user(const char* path, int argc, const char* const* argv, pid_t ppid);
 process_t* process_alloc_kernel(const char* name, void (*entry)(void), uint8_t priority, pid_t ppid);
+process_t* process_clone(const process_t* parent, const arch_trapframe_t* tf);
+uint8_t process_exec(const char* path, int argc, const char* const* argv);
 process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);
 pid_t process_waitpid(pid_t cpid, int* status);
 _Noreturn void process_exit(int exit_status);
+void process_register(process_t* new_proc, process_t* parent);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_

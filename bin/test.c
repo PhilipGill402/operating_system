@@ -41,8 +41,31 @@ intptr_t readline(int32_t fd, char* buffer, size_t size) {
     return bytes_read;
 }
 
+void test_fork() {
+    DEBUG(serial_fd, "MADE IT\n");
+    int32_t child = fork();
+    if (child < 0) {
+        DEBUG(serial_fd, "FORK FAILED\n");
+        return;
+    }
+
+    if (child == 0) {
+        DEBUG(serial_fd, "child\n"); 
+        exit(0);
+    }
+    
+    DEBUG(serial_fd, "parent\n");
+    yield();
+    DEBUG(serial_fd, "parent resumed\n");
+}
+
 int main() {
     serial_fd = open("/dev/serial", O_WRONLY, 0);
+    test_fork();
+
+    for (;;) {}
+
+    /* 
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);
     if (input_fd < 0)
         return 0;
@@ -64,4 +87,5 @@ int main() {
 
     close(serial_fd);
     close(input_fd);
+    */
 }

@@ -35,8 +35,8 @@ void riscv_exception_dispatcher(arch_trapframe_t* tf) {
         }
 
         case SCAUSE_ECALL_FROM_U: {
-            syscall_handler(tf);
             tf->sepc += 4; // skip past the ecall instruction
+            syscall_handler(tf);
             break;
         }
     }

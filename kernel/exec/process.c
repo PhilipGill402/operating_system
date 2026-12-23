@@ -149,11 +149,14 @@ static pid_t process_alloc_pid(void) {
     return pid;
 }
 
-static void process_register(process_t* proc) {
-    if (!proc)
+void process_register(process_t* new_proc, process_t* parent) {
+    if (!new_proc)
         return;
 
-    vector_push_back(&process_vector, &proc);
+    vector_push_back(&process_vector, &new_proc);
+    
+    if (parent)
+        vector_push_back(&parent->lifecycle.children, &new_proc->pid);
 }
 
 static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid) {
@@ -172,6 +175,11 @@ static uint8_t process_lifecycle_init(process_lifecycle_t* lifecycle, pid_t ppid
     lifecycle->exit_status = 0;
 
     return 1;
+}
+
+static uint8_t process_lifecycle_clone(const process_lifecycle_t* parent_lifecycle, process_lifecycle_t* child_lifecycle, pid_t parent_pid) {
+    (void)parent_lifecycle; 
+    return process_lifecycle_init(child_lifecycle, parent_pid); 
 }
 
 static uint8_t process_user_memory_init(process_memory_t* mem) {
@@ -203,6 +211,35 @@ cleanup:
     return 0;
 }
 
+static uint8_t process_user_memory_clone(const process_memory_t* parent_mem, process_memory_t* child_mem, const arch_trapframe_t* tf) {
+    if (!parent_mem || !child_mem)
+        return 0;
+
+    child_mem->addr_space = arch_address_space_clone(parent_mem->addr_space);
+    if (!child_mem->addr_space)
+        return 0;
+
+    child_mem->kernel_stack_bottom = kstack_alloc();
+    if (!child_mem->kernel_stack_bottom)
+        return 0;
+    
+    child_mem->trapframe = arch_trapframe_init(parent_mem->user_stack_top, 0);
+    if (!child_mem->trapframe)
+        return 0;
+
+    arch_trapframe_copy(child_mem->trapframe, tf);
+
+    arch_trapframe_set_ret(child_mem->trapframe, 0);
+
+    child_mem->user_stack_top = parent_mem->user_stack_top;
+    child_mem->user_stack_bottom = parent_mem->user_stack_bottom;
+    child_mem->heap_start = parent_mem->heap_start;
+    child_mem->heap_break = parent_mem->heap_break;
+    child_mem->heap_mapped_end = parent_mem->heap_mapped_end;
+
+    return 1;
+}
+
 static uint8_t process_memory_init(process_memory_t* mem) {
     if (!mem)
         return 0;
@@ -220,6 +257,16 @@ static uint8_t process_sched_init(process_sched_t* sched) {
 
     sched->priority = PROC_DEFAULT_PRIORITY;
     sched->ticks_remaining = 0;
+
+    return 1;
+}
+
+static uint8_t process_sched_clone(const process_sched_t* parent_sched, process_sched_t* child_sched) {
+    if (!parent_sched || !child_sched)
+        return 0;
+
+    child_sched->priority = parent_sched->priority;
+    child_sched->ticks_remaining = 0;
 
     return 1;
 }
@@ -242,6 +289,22 @@ static uint8_t process_files_init(process_files_t* files, pid_t ppid) {
     return 1;
 }
 
+static uint8_t process_files_clone(const process_files_t* parent_files, process_files_t* child_files) {
+    if (!parent_files || !child_files)
+        return 0;
+
+    child_files->cwd = fs_node_clone(parent_files->cwd);
+    if (!child_files->cwd)
+        return 0;
+
+    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+        child_files->fds[i] = parent_files->fds[i]; 
+        if (parent_files->fds[i]) 
+            ++parent_files->fds[i]->num_refs;
+    }
+
+    return 1;
+}
 
 static uint8_t process_stats_init(process_stats_t* stats) {
     if (!stats)
@@ -253,6 +316,11 @@ static uint8_t process_stats_init(process_stats_t* stats) {
     stats->ctx_switches = 0;
 
     return 1;
+}
+
+static uint8_t process_stats_clone(const process_stats_t* parent_stats, process_stats_t* child_stats) {
+    (void)parent_stats;
+    return process_stats_init(child_stats);
 }
 
 static uint8_t process_init_user_args(process_t* proc, int argc, const char* const* argv, uintptr_t* initial_sp) {
@@ -473,4 +541,52 @@ cleanup:
     arch_interrupt_restore(irq_state);
     return PROC_INVALID_PID;
 }
+
+process_t* process_clone(const process_t* parent, const arch_trapframe_t* tf) {
+    if (!parent)
+        return NULL;
+    
+    process_t* process = kzmalloc(sizeof(process_t));
+    if (!process)
+        return NULL;
+
+    process->pid = process_alloc_pid();
+    if (process->pid == PROC_INVALID_PID)
+        goto cleanup;
+
+    process->name = kzmalloc(strlen(parent->name) + 1);
+    if (!process->name)
+        goto cleanup;
+
+    strcpy(process->name, parent->name);
+
+    process->img = parent->img;
+
+    if (!process_lifecycle_clone(&parent->lifecycle, &process->lifecycle, parent->pid))
+        goto cleanup;
+
+    if (!process_user_memory_clone(&parent->mem, &process->mem, tf))
+        goto cleanup;
+
+    process->ctx = arch_context_init(process->mem.kernel_stack_bottom + arch_kstack_size, process_user_bootstrap);
+    if (!process->ctx)
+        goto cleanup;
+
+    if (!process_files_clone(&parent->files, &process->files))
+        goto cleanup;
+
+    if (!process_sched_clone(&parent->sched, &process->sched))
+        goto cleanup;
+
+    if (!process_stats_clone(&parent->stats, &process->stats))
+        goto cleanup;
+
+    return process;
+
+cleanup:
+    process_free(process);
+    return NULL;
+}
+
+uint8_t process_exec(const char* path, int argc, const char* const* argv);
 

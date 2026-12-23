@@ -46,4 +46,17 @@ _Noreturn void sys_exit(int status) {
     process_exit(status);
 }
 
+pid_t sys_fork(const arch_trapframe_t* tf) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("fork called with NULL current process");
 
+    process_t* child = process_clone(current_process, tf);
+    if (!child)
+        return -1;
+    
+    process_register(child, current_process);
+    scheduler_admit(child);
+
+    return child->pid;
+}

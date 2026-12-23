@@ -168,12 +168,12 @@ static uintptr_t riscv_page_table_clone(uintptr_t src_pt) {
                     continue;
 
                 if (pte_leaf(pte0)) {
-                    if (pte0 & PTE_OWNED) {
+                    if (pte0 & PTE_U) {
                         uintptr_t new_phys = pmm_alloc_frame();
                         if (!new_phys)
                             goto clone_cleanup;
 
-                        uint64_t flags = pte0 & 0x3FF;
+                        uint64_t flags = (pte0 & 0x3FF) | PTE_OWNED;
                         uint64_t new_pte = ((new_phys >> 12) << 10) | flags;
                         uintptr_t old_phys = PTE_PHYS(pte0);
 

@@ -117,7 +117,7 @@ void scheduler_yield(void) {
 
     if (!current_process || current_process->lifecycle.state != PROC_RUNNING)
         panic("NULL current_process or current_process is not running so can't yield\n");
-
+    
     scheduler_schedule();
 }
 
