@@ -184,3 +184,46 @@ int32_t sys_chdir(const char* path) {
 
     return 0;
 }
+
+ssize_t sys_read(int32_t fd, void* buffer, size_t count) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("read called with NULL current process\n");
+    
+    if (fd < 0 || fd >= PROC_MAX_FDS)
+        return -1;
+
+    file_desc_t* file_desc = current_process->files.fds[fd];
+
+    if (!file_desc)
+        return -1;
+
+    if (!memory_validate_user_range((uintptr_t)buffer, count, current_process->mem.addr_space, ARCH_PAGE_WRITE))
+        return -1;
+    
+    uint8_t kbuffer[512];
+    size_t offset = 0;
+    while (count > 0) {
+        size_t copy_size = count > sizeof(kbuffer) ? sizeof(kbuffer) : count;
+        ssize_t bytes_read = fs_read(file_desc->node, file_desc->offset, copy_size, kbuffer);
+        if (bytes_read < 0)
+            return offset > 0 ? (ssize_t)offset : -1;
+
+        if (bytes_read == 0)
+            break;
+
+        if (!memory_copy_to_user((void*)((uintptr_t)buffer + offset), kbuffer, bytes_read, current_process->mem.addr_space))
+            return offset > 0 ? (ssize_t)offset : -1;
+
+        offset += bytes_read;
+        count -= bytes_read;
+        file_desc->offset += bytes_read;
+
+        if (bytes_read < copy_size)
+            break;
+    }
+
+    return offset;
+}
+
+

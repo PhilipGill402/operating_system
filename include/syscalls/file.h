@@ -10,5 +10,6 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode);
 int32_t sys_close(int32_t fd);
 char* sys_getcwd(char* buffer, size_t size);
 int32_t sys_chdir(const char* path);
+ssize_t sys_read(int32_t fd, void* buffer, size_t count);
 
 #endif
