@@ -14,13 +14,15 @@
 #include "exec/scheduler.h"
 #include "fs/fs.h"
 
+#include "memory/physical_allocator.h"
+
 static vector_t process_vector;
 static pid_t next_pid = 0;
 
 static void process_memory_free(process_memory_t* mem) {
     if (!mem)
         return;
-
+    
     if (mem->addr_space && mem->addr_space != arch_kernel_address_space())
         arch_address_space_destroy(mem->addr_space);
 
@@ -50,7 +52,7 @@ static void process_files_free(process_files_t* files) {
 static void process_free(process_t* process) {
     if (!process)
         return;
-    
+
     process_files_free(&process->files);
     process_lifecycle_free(&process->lifecycle);
     process_memory_free(&process->mem);

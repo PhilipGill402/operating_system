@@ -5,8 +5,6 @@
 #include "memory/mmio.h"
 #include <string.h>
 
-#include <log.h>
-
 static inline uint8_t pte_valid(uint64_t pte) {
     return (pte & PTE_V) != 0;
 }

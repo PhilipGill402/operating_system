@@ -41,6 +41,9 @@ static uint64_t kernel_flags_to_riscv_flags(uint64_t flags) {
     if (flags & ARCH_PAGE_USER)
         riscv_flags |= PTE_U;
 
+    if (flags & ARCH_PAGE_OWNED)
+        riscv_flags |= PTE_OWNED;
+
     return riscv_flags;
 }
 
