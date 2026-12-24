@@ -2,7 +2,7 @@
 #include <stdio.h>
 
 void* brk(void* new_addr) {
-    int32_t ret = __sys1(SYS_BRK, (uintptr_t)new_addr);
+    intptr_t ret = __sys1(SYS_BRK, (uintptr_t)new_addr);
 
     if (ret < 0) return NULL;
     

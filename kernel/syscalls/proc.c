@@ -1,8 +1,10 @@
 #include "syscalls/proc.h"
 #include "memory/helpers.h"
+#include "memory/page_allocator.h"
 #include "exec/scheduler.h"
 #include <sys/limits/fs.h>
 #include <stdlib.h>
+#include <helpers.h>
 
 pid_t sys_waitpid(pid_t pid, int* status) {
     int child_status;
@@ -112,5 +114,31 @@ cleanup:
     }
 
     return ret;
+}
+
+intptr_t sys_brk(uintptr_t new_addr) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("brk called with NULL current process\n");
+    
+    if (new_addr == 0)
+        return current_process->mem.heap_break;
+
+    if (new_addr > arch_user_heap_end || new_addr < current_process->mem.heap_start)
+        return -1;
+
+    if (new_addr <= current_process->mem.heap_mapped_end) {
+        current_process->mem.heap_break = new_addr;
+    } else {
+        uintptr_t new_mapped_end = ALIGN_UP(new_addr, PAGE_SIZE);
+        size_t num_pages = (new_mapped_end - current_process->mem.heap_mapped_end) / PAGE_SIZE;
+        if (!memory_alloc_pages(current_process->mem.addr_space, current_process->mem.heap_mapped_end, num_pages, ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER | ARCH_PAGE_WRITE | ARCH_PAGE_READ))
+            return -1;
+
+        current_process->mem.heap_mapped_end = new_mapped_end;
+        current_process->mem.heap_break = new_addr;
+    }
+
+    return current_process->mem.heap_break; 
 }
 

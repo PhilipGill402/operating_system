@@ -50,7 +50,9 @@ CFLAGS := \
 LDFLAGS := \
 	-nostdlib \
 	-march=rv64imac \
-	-mabi=lp64
+	-mabi=lp64 \
+	-Wl,-z,separate-code \
+	-Wl,-z,max-page-size=0x1000
 
 # =============================================================================
 # Source discovery

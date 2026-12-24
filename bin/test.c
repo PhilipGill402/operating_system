@@ -3,12 +3,15 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stddef.h>
+#include <vector.h>
+#include <sys/limits/proc.h>
+#include <sys/limits/fs.h>
 
 #define DEBUG(x, msg) write(x, msg, strlen(msg))
 
 static int32_t serial_fd;
 
-intptr_t readline(int32_t fd, char* buffer, size_t size) {
+static intptr_t readline(int32_t fd, char* buffer, size_t size) {
     if (size == 0)
         return 0;
 
@@ -35,59 +38,94 @@ intptr_t readline(int32_t fd, char* buffer, size_t size) {
         // echo
         write(serial_fd, &c, 1);
     }
+    
+    c = '\n';
+    write(serial_fd, &c, 1);
 
     buffer[bytes_read] = '\0';
     
     return bytes_read;
 }
 
-void test_exec() {
-    DEBUG(serial_fd, "MADE IT\n");
-    int32_t child = fork();
-    if (child < 0) {
-        DEBUG(serial_fd, "FORK FAILED\n");
-        return;
+static uint8_t check_builtins(char* line) {
+    if (strncmp(line, "exit", 4) == 0) {
+        exit(0);
+    } else if (strncmp(line, "cd ", 3) == 0) {
+        // dispatch cd command
+
+        return 1;
     }
 
-    if (child == 0) {
-        const char* argv[] = { "test1", NULL };
-         
-        if (execve("/bin/test1", argv) < 0)
-            DEBUG(serial_fd, "EXEC FAILED\n");
-        else
-            DEBUG(serial_fd, "SHOULD NOT MAKE IT HERE\n");
+    return 0;
+}
+
+static int32_t dispatch_command(char* line) {
+    vector_t argv_vec = strtok(line, ' ');
+    
+    size_t argv_size = argv_vec.size + 1 > PROC_MAX_ARGV ? PROC_MAX_ARGV : argv_vec.size + 1;
+    char* argv[argv_size];
+
+    for (size_t i = 0; i < argv_size - 1; ++i) {
+        char** entry = (char**)vector_get(&argv_vec, i);
+        if (!entry)
+            return -1;
+
+        char* argv_i = *entry;
+
+        argv[i] = argv_i;
+    }
+
+    argv[argv_size] = NULL;
+
+    char path[FS_MAX_PATH_LENGTH] = { 0 };
+    strcpy(path, "/bin/");
+    strcat(path, argv[0]);
+
+    int32_t child_pid = fork();
+    if (child_pid < 0) {
+        fprintf(serial_fd, "fork failed\n");
+        return -1;
+    } else if (child_pid == 0) {
+        if (execve(path, (const char**)argv) < 0) {
+            fprintf(serial_fd, "execve failed\n");
+            exit(1);
+        }
+    } else {
+        int32_t ret;
+        if (waitpid(child_pid, &ret, 0) < 0) {
+            fprintf(serial_fd, "waitpid failed\n");
+            return -1;
+        }
+
+        return ret;
     }
     
+    return -1;
 }
 
 int main() {
     serial_fd = open("/dev/serial", O_WRONLY, 0);
-    test_exec();
     
-    DEBUG(serial_fd, "made it back to parent\n");
-    for (;;) {}
-
-    /* 
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);
     if (input_fd < 0)
         return 0;
     
     while (1) {
-        write(serial_fd, "\n>> ", 4);
+        fprintf(serial_fd, ">> "); 
         char buffer[512];
         intptr_t bytes_read = readline(input_fd, buffer, sizeof(buffer));
         if (bytes_read < 0) {
             strcpy(buffer, "error");
-            bytes_read = 5;
-            write(serial_fd, buffer, bytes_read);
         }
 
-        if (strcmp(buffer, "exit") == 0)
-            break;
+        uint8_t builtin = check_builtins(buffer);
+        if (builtin)
+            continue;
+
+        int32_t child_ret = dispatch_command(buffer);
+        fprintf(serial_fd, "child returned with status %d\n", child_ret);
     }
-    
 
     close(serial_fd);
     close(input_fd);
-    */
 }
