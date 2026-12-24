@@ -274,3 +274,55 @@ ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
 
     return dirents_written;
 }
+
+int32_t sys_dup(int32_t fd) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("dup called with NULL current process\n");
+
+    if (fd < 0 || fd >= PROC_MAX_FDS)
+        return -1;
+
+    file_desc_t* original_fd = current_process->files.fds[fd];
+    if (!original_fd)
+        return -1;
+
+    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+        file_desc_t* new_fd = current_process->files.fds[i];
+        if (!new_fd) {
+            current_process->files.fds[i] = original_fd;
+            ++original_fd->num_refs;
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+int32_t sys_dup2(int32_t old_fd, int32_t new_fd) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("dup called with NULL current process\n");
+
+    if (old_fd < 0 || old_fd >= PROC_MAX_FDS)
+        return -1;
+    
+    if (new_fd < 0 || new_fd >= PROC_MAX_FDS)
+        return -1;
+
+    file_desc_t* old_file_desc = current_process->files.fds[old_fd];
+    if (!old_file_desc)
+        return -1;
+
+    file_desc_t* new_file_desc = current_process->files.fds[new_fd];
+    if (old_file_desc == new_file_desc)
+        return new_fd;
+
+    if (new_file_desc)
+        sys_close(new_fd);
+
+    current_process->files.fds[new_fd] = old_file_desc;
+    ++old_file_desc->num_refs;
+
+    return new_fd;
+}

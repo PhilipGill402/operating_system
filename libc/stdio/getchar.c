@@ -2,7 +2,7 @@
 
 int getchar() {
     char c;
-    if (read(stdin, &c, 1) != 1) return -1;
+    if (read(STDIN_FILENO, &c, 1) != 1) return -1;
 
     return (int)c;
 }

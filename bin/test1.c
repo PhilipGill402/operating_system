@@ -4,9 +4,10 @@
 #include <stdlib.h>
 #include <stddef.h>
 
-#define DEBUG(x, msg) write(x, msg, strlen(msg))
-
 int main() {
     int32_t serial_fd = open("/dev/serial", O_WRONLY, 0);
-    DEBUG(serial_fd, "CHILD EXECUTED\n");
+    
+    for (size_t i = 0; i < 10000; ++i) {
+        fprintf(serial_fd, "%d\n", i);
+    }
 }

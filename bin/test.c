@@ -145,9 +145,21 @@ static void print_prompt() {
 int main() {
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);
     if (input_fd < 0)
-        return 0;
+        return 1;
     
     serial_fd = open("/dev/serial", O_WRONLY, 0);
+    if (serial_fd < 0)
+        return 1;
+    
+    input_fd = dup(input_fd);
+    if (input_fd < 0)
+        return 1;
+
+    if (dup2(serial_fd, STDOUT_FILENO) < 0)
+        return 1;
+
+    if (dup2(input_fd, STDIN_FILENO) < 0)
+        return 1;
     
     while (1) {
         print_prompt();

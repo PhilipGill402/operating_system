@@ -65,7 +65,7 @@ static void snprintf_s_putc(char c, void* ctx) {
 static void putc(char c, void* ctx) {
     (void)ctx;
 	
-    write(stdout, &c, 1);
+    write(STDOUT_FILENO, &c, 1);
 }
 
 static void uint64_to_str(uint64_t num, char* str) {
