@@ -226,4 +226,51 @@ ssize_t sys_read(int32_t fd, void* buffer, size_t count) {
     return offset;
 }
 
+ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("getdents called with NULL current process\n");
 
+    if (fd < 0 || fd >= PROC_MAX_FDS)
+        return -1;
+    
+    file_desc_t* file_desc = current_process->files.fds[fd];
+    if (!file_desc)
+        return -1;
+
+    fs_node_t* node = file_desc->node;
+    size_t offset = file_desc->offset;
+
+    const size_t max_batch_size = 10;
+    ssize_t dirents_written = 0;
+    while (count > 0) {
+        size_t batch_size = count > max_batch_size ? max_batch_size : count;
+        size_t batch_dirents_written = 0;
+        fs_dirent_t kdirents[batch_size];
+
+        for (size_t i = 0; i < batch_size; ++i) {
+            fs_dirent_t* dirent = (fs_dirent_t*)fs_readdir(node, offset);
+            if (!dirent)
+                break;
+            
+            kdirents[batch_dirents_written++] = *dirent;
+            ++offset;
+        }
+
+        if (batch_dirents_written == 0)
+            break;
+
+        if (!memory_copy_to_user(dirents + dirents_written, kdirents, sizeof(fs_dirent_t) * batch_dirents_written, current_process->mem.addr_space))
+            return dirents_written > 0 ? dirents_written : -1;
+
+        file_desc->offset = offset;
+        
+        dirents_written += batch_dirents_written;
+        count -= batch_dirents_written;
+        
+        if (batch_dirents_written < batch_size)
+                break;
+    }
+
+    return dirents_written;
+}

@@ -61,7 +61,6 @@ static uint8_t check_builtins(char* line) {
 
 static int32_t dispatch_command(char* line) {
     vector_t argv_vec = strtok(line, ' ');
-    
     size_t argv_size = argv_vec.size + 1 > PROC_MAX_ARGV ? PROC_MAX_ARGV : argv_vec.size + 1;
     char* argv[argv_size];
 
@@ -75,7 +74,7 @@ static int32_t dispatch_command(char* line) {
         argv[i] = argv_i;
     }
 
-    argv[argv_size] = NULL;
+    argv[argv_size - 1] = NULL;
 
     char path[FS_MAX_PATH_LENGTH] = { 0 };
     strcpy(path, "/bin/");
@@ -104,11 +103,11 @@ static int32_t dispatch_command(char* line) {
 }
 
 int main() {
-    serial_fd = open("/dev/serial", O_WRONLY, 0);
-    
     int32_t input_fd = open("/dev/input", O_RDONLY, 0);
     if (input_fd < 0)
         return 0;
+    
+    serial_fd = open("/dev/serial", O_WRONLY, 0);
     
     while (1) {
         fprintf(serial_fd, ">> "); 

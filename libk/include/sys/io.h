@@ -2,6 +2,7 @@
 #define INCLUDE_SYS_IO_H_
 
 #include <stdint.h>
+#include "fs/fs_types.h"
 
 #define S_IFMT  0170000 // file type mask
 #define S_IRWXU 0000700 // user has read, write, and execute
@@ -49,10 +50,8 @@
 #define O_PATH
 #define O_TMPFILE
 
-typedef struct {
-    char name[128];
-    uint32_t inode;
-} sys_dirent_t;
+
+typedef struct fs_dirent_t sys_dirent_t;
 
 typedef uint16_t sys_mode_t;
 

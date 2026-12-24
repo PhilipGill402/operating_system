@@ -6,15 +6,14 @@
 
 int main(int argc, char* argv[]) {
     char* path;
-    
+     
+    // if no path then use the cwd 
     if (argc == 1) {
-        //use cwd
         path = ".";
     } else if (argc > 1) {
         path = argv[1];
     }
 
-    // if no path then use the cwd 
     int32_t fd = open(path, O_RDONLY, 0);
     
     dirent_t* entries = malloc(sizeof(dirent_t) * 10);

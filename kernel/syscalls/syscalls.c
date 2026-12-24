@@ -32,7 +32,8 @@ void syscall_handler(arch_trapframe_t* tf) {
         case SYS_READ: ret = (uint64_t)sys_read(arg1, (void*)arg2, arg3); break;
         case SYS_FORK: ret = (uint64_t)sys_fork(tf); break;
         case SYS_EXECVE: ret = (uint64_t)sys_exec(tf, (const char*)arg1, (const char* const*)arg2); break;
-        case SYS_BRK: ret = (uint64_t)sys_brk(arg1);
+        case SYS_BRK: ret = (uint64_t)sys_brk(arg1); break;
+        case SYS_GETDENTS: ret = (uint64_t)sys_getdents(arg1, (fs_dirent_t*)arg2, arg3); break;
     }
     
     arch_trapframe_set_ret(tf, ret);
