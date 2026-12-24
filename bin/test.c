@@ -11,6 +11,33 @@
 
 static int32_t serial_fd;
 
+static char** get_argv(char* line) {
+    vector_t argv_vec = strtok(line, ' ');
+    size_t argv_size = argv_vec.size + 1 > PROC_MAX_ARGV ? PROC_MAX_ARGV : argv_vec.size + 1;
+    char** argv = malloc(sizeof(char*) * argv_size);
+    if (!argv)
+        goto cleanup;
+
+    for (size_t i = 0; i < argv_size - 1; ++i) {
+        char** entry = (char**)vector_get(&argv_vec, i);
+        if (!entry)
+            goto cleanup;
+
+        char* argv_i = *entry;
+
+        argv[i] = argv_i;
+    }
+
+    argv[argv_size - 1] = NULL;
+
+    return argv;
+
+cleanup:
+    vector_free(&argv_vec);
+    free(argv);
+    return NULL;
+}
+
 static intptr_t readline(int32_t fd, char* buffer, size_t size) {
     if (size == 0)
         return 0;
@@ -47,11 +74,25 @@ static intptr_t readline(int32_t fd, char* buffer, size_t size) {
     return bytes_read;
 }
 
-static uint8_t check_builtins(char* line) {
+static int8_t check_builtins(char* line) {
     if (strncmp(line, "exit", 4) == 0) {
         exit(0);
     } else if (strncmp(line, "cd ", 3) == 0) {
-        // dispatch cd command
+        char** argv = get_argv(line);
+        if (!argv)
+            return -1;
+
+        char* new_path = argv[1];
+        if (!new_path) {
+            free(argv);
+            return -1;
+        }
+        
+        int32_t ret = chdir(new_path);
+        if (ret < 0) {
+            free(argv);
+            return -1;
+        }
 
         return 1;
     }
@@ -60,21 +101,10 @@ static uint8_t check_builtins(char* line) {
 }
 
 static int32_t dispatch_command(char* line) {
-    vector_t argv_vec = strtok(line, ' ');
-    size_t argv_size = argv_vec.size + 1 > PROC_MAX_ARGV ? PROC_MAX_ARGV : argv_vec.size + 1;
-    char* argv[argv_size];
-
-    for (size_t i = 0; i < argv_size - 1; ++i) {
-        char** entry = (char**)vector_get(&argv_vec, i);
-        if (!entry)
-            return -1;
-
-        char* argv_i = *entry;
-
-        argv[i] = argv_i;
-    }
-
-    argv[argv_size - 1] = NULL;
+    int32_t ret = -1; 
+    char** argv = get_argv(line);
+    if (!argv)
+        goto cleanup;
 
     char path[FS_MAX_PATH_LENGTH] = { 0 };
     strcpy(path, "/bin/");
@@ -83,23 +113,33 @@ static int32_t dispatch_command(char* line) {
     int32_t child_pid = fork();
     if (child_pid < 0) {
         fprintf(serial_fd, "fork failed\n");
-        return -1;
+        goto cleanup;
     } else if (child_pid == 0) {
         if (execve(path, (const char**)argv) < 0) {
             fprintf(serial_fd, "execve failed\n");
             exit(1);
         }
     } else {
-        int32_t ret;
-        if (waitpid(child_pid, &ret, 0) < 0) {
+        int32_t child_ret;
+        if (waitpid(child_pid, &child_ret, 0) < 0) {
             fprintf(serial_fd, "waitpid failed\n");
-            return -1;
+            goto cleanup;
         }
-
-        return ret;
+        
+        ret = child_ret;
+        goto cleanup;
     }
     
-    return -1;
+cleanup:
+    free(argv);
+    return ret;
+}
+
+static void print_prompt() {
+    char buffer[FS_MAX_PATH_LENGTH];
+    if (getcwd(buffer, FS_MAX_PATH_LENGTH))
+        printf(buffer);
+    printf(" >> ");
 }
 
 int main() {
@@ -110,7 +150,8 @@ int main() {
     serial_fd = open("/dev/serial", O_WRONLY, 0);
     
     while (1) {
-        fprintf(serial_fd, ">> "); 
+        print_prompt();
+        
         char buffer[512];
         intptr_t bytes_read = readline(input_fd, buffer, sizeof(buffer));
         if (bytes_read < 0) {
@@ -118,8 +159,12 @@ int main() {
         }
 
         uint8_t builtin = check_builtins(buffer);
-        if (builtin)
+        if (builtin == 1)
             continue;
+        else if (builtin == -1) {
+            printf("error\n");
+            continue;
+        }
 
         int32_t child_ret = dispatch_command(buffer);
         fprintf(serial_fd, "child returned with status %d\n", child_ret);
