@@ -123,3 +123,7 @@ int32_t poll(pollfd_t* fds, uint32_t nfds) {
     return __sys2(SYS_POLL, (uintptr_t)fds, nfds);
 }
 
+int32_t pipe(int32_t pipefd[2]) {
+    return __sys1(SYS_PIPE, (uintptr_t)pipefd);
+}
+

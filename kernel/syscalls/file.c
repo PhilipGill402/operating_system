@@ -2,10 +2,12 @@
 #include "exec/process.h"
 #include "memory/helpers.h"
 #include "fs/fs.h"
+#include "fs/pipe.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stack.h>
 #include <sys/limits/fs.h>
+#include <sys/io.h>
 
 #include <log.h>
 
@@ -68,7 +70,7 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
         file_desc_t* file_desc = current_process->files.fds[i];
         if (!file_desc) {
             fd = i;
-            file_desc_t* new_desc = fs_create_file_desc(file, fd, flags);
+            file_desc_t* new_desc = fs_create_file_desc(file, flags);
             if (!new_desc)
                 return -1;
 
@@ -325,4 +327,55 @@ int32_t sys_dup2(int32_t old_fd, int32_t new_fd) {
     ++old_file_desc->num_refs;
 
     return new_fd;
+}
+
+int32_t sys_pipe(int32_t pipefd[2]) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("pipe called with NULL current process");
+
+    if (!memory_validate_user_range((uintptr_t)pipefd, sizeof(int32_t) * 2, current_process->mem.addr_space, ARCH_PAGE_WRITE))
+        return -1;
+
+    int32_t kpipefd[2] = { -1, -1 };
+    size_t idx = 0;
+    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+        if (!current_process->files.fds[i]) {
+            kpipefd[idx++] = (int32_t)i;
+        
+            if (idx == 2)
+                break;
+        }
+    }
+
+    if (idx != 2)
+        return -1;
+
+    fs_node_t* node = pipe_create();
+    if (!node)
+        return -1;
+
+    file_desc_t* write_end = fs_create_file_desc(node, O_WRONLY);
+    if (!write_end) {
+        pipe_destroy(node);
+        return -1;
+    }
+
+    file_desc_t* read_end = fs_create_file_desc(node, O_RDONLY);
+    if (!read_end) {
+        fs_free_file_desc(write_end);
+        return -1;
+    }
+
+    if (!memory_copy_to_user(pipefd, kpipefd, sizeof(kpipefd), current_process->mem.addr_space)) {
+        fs_free_file_desc(read_end);
+        fs_free_file_desc(write_end);
+        return -1;
+    }
+    
+    pipe_t* pipe = (pipe_t*)node->device;
+    current_process->files.fds[kpipefd[0]] = read_end;
+    current_process->files.fds[kpipefd[1]] = write_end;
+    
+    return 0; 
 }

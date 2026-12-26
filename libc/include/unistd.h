@@ -19,6 +19,7 @@
 #define SYS_KILL        37
 #define SYS_MKDIR       39
 #define SYS_DUP         41
+#define SYS_PIPE        42
 #define SYS_BRK         45
 #define SYS_FORK        57
 #define SYS_EXECVE      59
@@ -67,5 +68,6 @@ int32_t dup(uint32_t old_fd);
 int32_t dup2(uint32_t old_fd, uint32_t new_fd);
 int32_t mkdir(const char* path, uint32_t mode);
 int32_t poll(pollfd_t* fds, uint32_t nfds);
+int32_t pipe(int32_t pipefd[2]);
 
 #endif

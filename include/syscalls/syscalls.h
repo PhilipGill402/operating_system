@@ -19,6 +19,7 @@
 #define SYS_KILL        37
 #define SYS_MKDIR       39
 #define SYS_DUP         41
+#define SYS_PIPE        42
 #define SYS_BRK         45
 #define SYS_FORK        57
 #define SYS_EXECVE      59

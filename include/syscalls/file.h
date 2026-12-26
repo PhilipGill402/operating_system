@@ -15,5 +15,6 @@ ssize_t sys_read(int32_t fd, void* buffer, size_t count);
 ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count);
 int32_t sys_dup(int32_t fd);
 int32_t sys_dup2(int32_t old_fd, int32_t new_fd);
+int32_t sys_pipe(int32_t pipefd[2]);
 
 #endif

@@ -6,8 +6,15 @@
 
 int main() {
     int32_t serial_fd = open("/dev/serial", O_WRONLY, 0);
+    dup2(serial_fd, STDOUT_FILENO);
+    int32_t pipefd[2];
+    if (pipe(pipefd) < 0)
+        printf("pipe failed\n");
+
+    write(pipefd[1], "hello", 5);
     
-    for (size_t i = 0; i < 10000; ++i) {
-        fprintf(serial_fd, "%d\n", i);
-    }
+    char buffer[10];
+    read(pipefd[0], buffer, 5);
+
+    printf("%s\n", buffer);
 }
