@@ -1,6 +1,9 @@
 #ifndef LIBC_SYS_SIGNALS_H_
 #define LIBC_SYS_SIGNALS_H_
 
+#include <stdint.h>
+#include <stddef.h>
+
 #define SIGHUP      1   // Hangup
 #define SIGINT      2   // Interrupt
 #define SIGQUIT     3   // Quit
@@ -32,11 +35,15 @@
 #define SIGIO       29  // I/O event
 #define SIGPWR      30  // Power failure
 #define SIGSYS      31  // Bad system call
+                        
+#define NSIG 32
 
 #define WEXITSTATUS(status) (((status) >> 8) & 0xFF)
 #define WTERMSIG(status)    ((status) & 0x7F)
 
 #define WIFEXITED(status)   (WTERMSIG(status) == 0)
 #define WIFSIGNALED(status) (WTERMSIG(status) != 0 && WTERMSIG(status) != 0x7F)
+
+char* strsignal(int32_t signo);
 
 #endif // !LIBC_SYS_SIGNALS_H_

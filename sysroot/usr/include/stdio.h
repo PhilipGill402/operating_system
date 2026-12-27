@@ -37,6 +37,7 @@ int puts(const char* str);
 int getchar();
 
 void perror(const char* str);
+void psignal(char* prefix, int32_t signo);
 
 /* --- DATA STRUCTURE PRINT FUNCTIONS --- */
 void vector_print(const vector_t* vec, void (*print_element)(void*));

@@ -2,7 +2,7 @@
 #define INCLUDE_EXEC_SIGNAL_H_
 
 #include <stdint.h>
-#include <sys/signal.h>
+#include <sys/signals.h>
 #include <arch/exec/proc.h>
 
 // forward declaration to prevent circular dependency
