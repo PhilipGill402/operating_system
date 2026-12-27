@@ -33,12 +33,13 @@ file_desc_t* fs_create_file_desc(fs_node_t* node, uint32_t flags) {
         kfree(file_desc);
         return NULL;
     }
-
+    
     if (node->flags == FS_PIPE) {
         pipe_t* pipe = (pipe_t*)node->device;
-        if (flags & O_WRONLY)
+        int32_t mode = flags & O_ACCMODE;
+        if (mode == O_WRONLY)
             ++pipe->writers;
-        else if (flags & O_RDONLY)
+        else if (mode == O_RDONLY)
             ++pipe->readers;
     }
 
@@ -56,17 +57,17 @@ void fs_free_file_desc(file_desc_t* fd) {
     if (!fd->node)
         return;
 
-    if (fd->node->flags == FS_PIPE) {
+    fd->num_refs--;
+    
+    if (fd->num_refs == 0) {
+        if (fd->node->flags == FS_PIPE) {
         pipe_t* pipe = (pipe_t*)fd->node->device;
         if (fd->flags & O_WRONLY)
             --pipe->writers;
         else if (fd->flags & O_RDONLY)
             --pipe->readers;
-    }
+        }
 
-    fd->num_refs--;
-    
-    if (fd->num_refs == 0) {
         if (fd->node->flags == FS_PIPE)
             pipe_destroy(fd->node);
         else

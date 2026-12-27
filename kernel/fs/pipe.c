@@ -2,6 +2,8 @@
 #include "memory/heap.h"
 #include <arch/asm/helpers.h>
 
+#include <log.h>
+
 fs_node_t* pipe_create() {
     fs_node_t* node = NULL;
     pipe_t* pipe = NULL;
@@ -114,10 +116,9 @@ int32_t pipe_read(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buff
 
 int32_t pipe_write(fs_node_t* node, char* buffer, uint32_t offset, uint32_t size) {
     (void)offset;
-
     if (!node)
         return -1;
-
+    
     if (size == 0)
         return 0;
 

@@ -28,12 +28,12 @@ ssize_t sys_write(int32_t fd, const void* buffer, size_t count) {
     file_desc_t* file_desc = current_process->files.fds[fd];    
     if (!file_desc)
         return -1;
-
+    
     fs_node_t* node = file_desc->node;
     if (!node)
         return -1;
-    
-    size_t bytes_written = 0;
+
+    ssize_t bytes_written = 0;
     uint8_t kbuffer[512];
     while (bytes_written < count) {
         size_t remaining = count - bytes_written;
@@ -41,7 +41,8 @@ ssize_t sys_write(int32_t fd, const void* buffer, size_t count) {
         if (!memory_copy_from_user(kbuffer, (void*)((uintptr_t)buffer + bytes_written), chunk_size, current_process->mem.addr_space))
             break;
         
-        size_t written = fs_writefile(node, kbuffer, file_desc->offset, chunk_size);
+        int32_t written = fs_writefile(node, kbuffer, file_desc->offset, chunk_size);
+
         file_desc->offset += written;
         bytes_written += written;
 
