@@ -5,6 +5,7 @@
 #include <sys/limits/fs.h>
 #include <stdlib.h>
 #include <helpers.h>
+#include <errno.h>
 
 pid_t sys_waitpid(pid_t pid, int* status) {
     int child_status;
@@ -13,14 +14,14 @@ pid_t sys_waitpid(pid_t pid, int* status) {
         panic("waitpid called with NULL current process\n");
 
     if (status && !memory_validate_user_range((uintptr_t)status, sizeof(int), current_process->mem.addr_space, ARCH_PAGE_WRITE))
-        return -1;
+        return EFAULT;
     
     pid_t ret = process_waitpid(pid, &child_status);
     if (ret == PROC_INVALID_PID)
-        return -1;
+        return ESRCH;
 
     if (status && !memory_copy_to_user(status, &child_status, sizeof(int), current_process->mem.addr_space))
-        return -1;
+        return EFAULT;
 
     return ret;
 }
@@ -56,7 +57,7 @@ pid_t sys_fork(const arch_trapframe_t* tf) {
 
     process_t* child = process_clone(current_process, tf);
     if (!child)
-        return -1;
+        return ENOMEM;
     
     process_register(child, current_process);
     scheduler_admit(child);
@@ -75,7 +76,7 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
     while (argc < PROC_MAX_ARGV) {
         const char* user_arg = NULL;
         if (!memory_copy_from_user(&user_arg, &argv[argc], sizeof(user_arg), current_process->mem.addr_space)) {
-            ret = -1;
+            ret = EFAULT;
             goto cleanup;
         }
 
@@ -84,12 +85,12 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
 
         kargv[argc] = kzmalloc(PROC_MAX_ARGV_LENGTH);
         if (!kargv[argc]) {
-            ret = -1;
+            ret = ENOMEM;
             goto cleanup;
         }
 
         if (!memory_copy_string_from_user(kargv[argc], user_arg, PROC_MAX_ARGV_LENGTH, current_process->mem.addr_space)) {
-            ret = -1;
+            ret = EFAULT;
             goto cleanup;
         }
 
@@ -98,12 +99,12 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
     
     char kpath[FS_MAX_PATH_LENGTH];
     if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space)) {
-        ret = -1;
+        ret = EFAULT;
         goto cleanup;
     }
 
     if (!process_exec(current_process, tf, kpath, argc, (const char* const*)kargv)) {
-        ret = -1;
+        ret = ENOMEM;
         goto cleanup;
     }
 
@@ -125,7 +126,7 @@ intptr_t sys_brk(uintptr_t new_addr) {
         return current_process->mem.heap_break;
 
     if (new_addr > arch_user_heap_end || new_addr < current_process->mem.heap_start)
-        return -1;
+        return ENOMEM;
 
     if (new_addr <= current_process->mem.heap_mapped_end) {
         current_process->mem.heap_break = new_addr;
@@ -133,7 +134,7 @@ intptr_t sys_brk(uintptr_t new_addr) {
         uintptr_t new_mapped_end = ALIGN_UP(new_addr, PAGE_SIZE);
         size_t num_pages = (new_mapped_end - current_process->mem.heap_mapped_end) / PAGE_SIZE;
         if (!memory_alloc_pages(current_process->mem.addr_space, current_process->mem.heap_mapped_end, num_pages, ARCH_PAGE_PRESENT | ARCH_PAGE_OWNED | ARCH_PAGE_USER | ARCH_PAGE_WRITE | ARCH_PAGE_READ))
-            return -1;
+            return ENOMEM;
 
         current_process->mem.heap_mapped_end = new_mapped_end;
         current_process->mem.heap_break = new_addr;

@@ -20,18 +20,18 @@ ssize_t sys_write(int32_t fd, const void* buffer, size_t count) {
         panic("write called with NULL current process");
     
     if (!memory_validate_user_range((uintptr_t)buffer, count, current_process->mem.addr_space, ARCH_PAGE_READ))
-        return -1;
+        return EFAULT;
 
     if (fd < 0)
-        return -1;
+        return EBADF;
 
     file_desc_t* file_desc = current_process->files.fds[fd];    
     if (!file_desc)
-        return -1;
+        return EBADF;
     
     fs_node_t* node = file_desc->node;
     if (!node)
-        return -1;
+        return EBADFD;
 
     ssize_t bytes_written = 0;
     uint8_t kbuffer[512];
@@ -60,11 +60,11 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
     
     char kpath[FS_MAX_PATH_LENGTH];
     if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space))
-        return -1;
+        return EFAULT;
     
     fs_node_t* file = resolve_path(kpath, current_process->files.cwd);
     if (!file)
-        return -1;
+        return ENOENT;
     
     int32_t fd = -1;
     for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
@@ -73,7 +73,7 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
             fd = i;
             file_desc_t* new_desc = fs_create_file_desc(file, flags);
             if (!new_desc)
-                return -1;
+                return ENOMEM;
 
             current_process->files.fds[i] = new_desc;
             break;
@@ -89,62 +89,75 @@ int32_t sys_close(int32_t fd) {
         panic("close called with NULL current process\n");
     
     if (fd < 0)
-        return -1;
+        return EBADF;
 
     file_desc_t* file_desc = current_process->files.fds[fd];
     if (!file_desc)
-        return -1;
+        return EBADF;
 
     fs_free_file_desc(file_desc);
 
     return 0;
 }
 
-char* sys_getcwd(char* buffer, size_t size) {
+intptr_t sys_getcwd(char* buffer, size_t size) {
     process_t* current_process = process_get_current();
     if (!current_process)
         panic("getcwd called with NULL current_process\n");
-
+    
+    intptr_t ret = 0;
     if (!memory_validate_user_range((uintptr_t)buffer, size, current_process->mem.addr_space, ARCH_PAGE_WRITE))
-        return NULL;
+        return EFAULT;
     
     size_t buf_size = size > FS_MAX_PATH_LENGTH ? FS_MAX_PATH_LENGTH : size;
     char kbuffer[buf_size];
 
     stack_t node_stack = stack_create(sizeof(fs_node_t*));
     if (node_stack.capacity == 0)
-        return NULL;
+        return ENOMEM;
     
     fs_node_t* node = fs_node_clone(current_process->files.cwd);
-    if (!node)
+    if (!node) {
+        ret = ENOMEM;
         goto cleanup;
+    }
 
     while (strcmp(node->name, "/") != 0) {
         stack_push(&node_stack, &node);
         node = fs_parent(node);
-        if (!node)
+        if (!node) {
+            ret = ENOMEM;
             goto cleanup;
+        }
     }
     
     size_t num_written = 0;
     do {
-        if (num_written >= buf_size)
+        if (num_written >= buf_size) {
+            // ret = ??
             goto cleanup;
+        }
 
         kbuffer[num_written++] = '/';
 
         if (!stack_empty(&node_stack)) {
             fs_node_t** entry = (fs_node_t**)stack_pop(&node_stack);
-            if (!entry)
+            if (!entry) {
+                ret = ENOMEM;
                 goto cleanup;
+            }
 
             fs_node_t* node = *entry;
-            if (!node)
+            if (!node) {
+                ret = ENOMEM;
                 goto cleanup;
+            }
 
             size_t len = strlen(node->name);
-            if (len + num_written > buf_size)
+            if (len + num_written > buf_size) {
+                ret = ENOMEM; // ??
                 goto cleanup; 
+            }
             
             memcpy(kbuffer + num_written, node->name, len); 
 
@@ -154,19 +167,23 @@ char* sys_getcwd(char* buffer, size_t size) {
         }
     } while (!stack_empty(&node_stack));
 
-    if (num_written + 1 > size)
+    if (num_written + 1 > size) {
+        ret = ENOMEM; // ??
         goto cleanup;
+    }
 
     kbuffer[num_written++] = '\0';
 
-    if (!memory_copy_to_user(buffer, kbuffer, num_written, current_process->mem.addr_space))
+    if (!memory_copy_to_user(buffer, kbuffer, num_written, current_process->mem.addr_space)) {
+        ret = EFAULT;
         goto cleanup;
+    }
     
-    return buffer;
+    return (intptr_t)buffer;
 
 cleanup:
     stack_release(&node_stack);
-    return NULL;
+    return ret;
 }
 
 int32_t sys_chdir(const char* path) {
@@ -176,11 +193,11 @@ int32_t sys_chdir(const char* path) {
 
     char kpath[FS_MAX_PATH_LENGTH]; 
     if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space))
-        return -1;
+        return EFAULT;
 
     fs_node_t* new_cwd = resolve_path(kpath, current_process->files.cwd);
     if (!new_cwd)
-        return -1;
+        return ENOENT;
 
     kfree(current_process->files.cwd);
     current_process->files.cwd = new_cwd;
@@ -194,15 +211,14 @@ ssize_t sys_read(int32_t fd, void* buffer, size_t count) {
         panic("read called with NULL current process\n");
     
     if (fd < 0 || fd >= PROC_MAX_FDS)
-        return -1;
+        return EBADF;
 
     file_desc_t* file_desc = current_process->files.fds[fd];
-
     if (!file_desc)
-        return -1;
+        return EBADF;
 
     if (!memory_validate_user_range((uintptr_t)buffer, count, current_process->mem.addr_space, ARCH_PAGE_WRITE))
-        return -1;
+        return EFAULT;
     
     uint8_t kbuffer[512];
     size_t offset = 0;
@@ -210,13 +226,13 @@ ssize_t sys_read(int32_t fd, void* buffer, size_t count) {
         size_t copy_size = count > sizeof(kbuffer) ? sizeof(kbuffer) : count;
         ssize_t bytes_read = fs_read(file_desc->node, file_desc->offset, copy_size, kbuffer);
         if (bytes_read < 0)
-            return offset > 0 ? (ssize_t)offset : -1;
+            return offset > 0 ? (ssize_t)offset : bytes_read;
 
         if (bytes_read == 0)
             break;
 
         if (!memory_copy_to_user((void*)((uintptr_t)buffer + offset), kbuffer, bytes_read, current_process->mem.addr_space))
-            return offset > 0 ? (ssize_t)offset : -1;
+            return offset > 0 ? (ssize_t)offset : EFAULT;
 
         offset += bytes_read;
         count -= bytes_read;
@@ -235,11 +251,11 @@ ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
         panic("getdents called with NULL current process\n");
 
     if (fd < 0 || fd >= PROC_MAX_FDS)
-        return -1;
+        return EBADF;
     
     file_desc_t* file_desc = current_process->files.fds[fd];
     if (!file_desc)
-        return -1;
+        return EBADF;
 
     fs_node_t* node = file_desc->node;
     size_t offset = file_desc->offset;
@@ -264,7 +280,7 @@ ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
             break;
 
         if (!memory_copy_to_user(dirents + dirents_written, kdirents, sizeof(fs_dirent_t) * batch_dirents_written, current_process->mem.addr_space))
-            return dirents_written > 0 ? dirents_written : -1;
+            return dirents_written > 0 ? dirents_written : EFAULT;
 
         file_desc->offset = offset;
         
@@ -272,7 +288,7 @@ ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
         count -= batch_dirents_written;
         
         if (batch_dirents_written < batch_size)
-                break;
+            break;
     }
 
     return dirents_written;
@@ -284,11 +300,11 @@ int32_t sys_dup(int32_t fd) {
         panic("dup called with NULL current process\n");
 
     if (fd < 0 || fd >= PROC_MAX_FDS)
-        return -1;
+        return EBADF;
 
     file_desc_t* original_fd = current_process->files.fds[fd];
     if (!original_fd)
-        return -1;
+        return EBADF;
 
     for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
         file_desc_t* new_fd = current_process->files.fds[i];
@@ -299,7 +315,7 @@ int32_t sys_dup(int32_t fd) {
         }
     }
 
-    return -1;
+    return EMFILE;
 }
 
 int32_t sys_dup2(int32_t old_fd, int32_t new_fd) {
@@ -308,14 +324,14 @@ int32_t sys_dup2(int32_t old_fd, int32_t new_fd) {
         panic("dup called with NULL current process\n");
 
     if (old_fd < 0 || old_fd >= PROC_MAX_FDS)
-        return -1;
+        return EBADF;
     
     if (new_fd < 0 || new_fd >= PROC_MAX_FDS)
-        return -1;
+        return EBADF;
 
     file_desc_t* old_file_desc = current_process->files.fds[old_fd];
     if (!old_file_desc)
-        return -1;
+        return EBADF;
 
     file_desc_t* new_file_desc = current_process->files.fds[new_fd];
     if (old_file_desc == new_file_desc)
@@ -336,7 +352,7 @@ int32_t sys_pipe(int32_t pipefd[2]) {
         panic("pipe called with NULL current process");
 
     if (!memory_validate_user_range((uintptr_t)pipefd, sizeof(int32_t) * 2, current_process->mem.addr_space, ARCH_PAGE_WRITE))
-        return -1;
+        return EFAULT;
 
     int32_t kpipefd[2] = { -1, -1 };
     size_t idx = 0;
@@ -350,28 +366,28 @@ int32_t sys_pipe(int32_t pipefd[2]) {
     }
 
     if (idx != 2)
-        return -1;
+        return EMFILE;
 
     fs_node_t* node = pipe_create();
     if (!node)
-        return -1;
+        return ENOMEM;
 
     file_desc_t* write_end = fs_create_file_desc(node, O_WRONLY);
     if (!write_end) {
         pipe_destroy(node);
-        return -1;
+        return ENOMEM;
     }
 
     file_desc_t* read_end = fs_create_file_desc(node, O_RDONLY);
     if (!read_end) {
         fs_free_file_desc(write_end);
-        return -1;
+        return ENOMEM;
     }
 
     if (!memory_copy_to_user(pipefd, kpipefd, sizeof(kpipefd), current_process->mem.addr_space)) {
         fs_free_file_desc(read_end);
         fs_free_file_desc(write_end);
-        return -1;
+        return EFAULT;
     }
     
     pipe_t* pipe = (pipe_t*)node->device;

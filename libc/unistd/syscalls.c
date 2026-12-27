@@ -29,7 +29,7 @@ int32_t fork() {
 }
 
 char* getcwd(char* buffer, size_t size) {
-    int64_t ret = __sys2(SYS_GETCWD, (uintptr_t)buffer, size); 
+    intptr_t ret = __sys2(SYS_GETCWD, (uintptr_t)buffer, size); 
     if (ret < 0)
         ret = (intptr_t)NULL;
 
