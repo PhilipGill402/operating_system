@@ -10,6 +10,9 @@
 
 #define PAGE_SIZE 4096
 
+#define MIN(x, y) ((x) > (y) ? (y) : (x))
+#define MAX(x, y) ((x) > (y) ? (x) : (y))
+
 typedef struct block_t {
     size_t size;
     bool allocated;

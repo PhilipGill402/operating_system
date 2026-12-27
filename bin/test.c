@@ -4,10 +4,9 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <vector.h>
+#include <sys/signals.h>
 #include <sys/limits/proc.h>
 #include <sys/limits/fs.h>
-
-#define DEBUG(x, msg) write(x, msg, strlen(msg))
 
 static int32_t serial_fd;
 
@@ -179,7 +178,7 @@ int main() {
         }
 
         int32_t child_ret = dispatch_command(buffer);
-        fprintf(serial_fd, "child returned with status %d\n", child_ret);
+        fprintf(serial_fd, "child returned with status %d\n", WEXITSTATUS(child_ret));
     }
 
     close(serial_fd);
