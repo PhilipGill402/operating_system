@@ -39,13 +39,17 @@ static void process_lifecycle_free(process_lifecycle_t* lifecycle) {
     lifecycle->state = PROC_TERMINATED;
 }
 
-static void process_files_free(process_files_t* files) {
+static void process_files_free_fds(process_files_t* files) {
     for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
         file_desc_t* fd = files->fds[i];
-        if (fd)
+        if (fd) {
+            files->fds[i] = NULL;
             fs_free_file_desc(fd);
+        }
     }
+}
 
+static void process_files_free(process_files_t* files) {
     kfree(files->cwd);
 }
 
@@ -141,6 +145,7 @@ static uint8_t process_reap(process_t* proc) {
 
 static void process_user_bootstrap(void) {
     process_t* proc = process_get_current();
+    process_prepare_user_return(proc->mem.trapframe);
     arch_return_to_user(proc->mem.trapframe, proc->mem.kernel_stack_bottom + arch_kstack_size);
 }
 
@@ -395,6 +400,9 @@ static process_t* process_alloc(const char* name, pid_t ppid) {
     if (!process_stats_init(&process->stats))
         goto cleanup;
 
+    if (!signal_init(&process->signals))
+        goto cleanup;
+
     return process;
 
 cleanup:
@@ -484,7 +492,7 @@ process_t* process_lookup(pid_t pid) {
     return NULL;
 }
 
-_Noreturn void process_exit(int exit_status) {
+_Noreturn static void process_terminate(int32_t exit_status, int32_t signo) {
     process_t* proc = process_get_current();
     if (!proc)
         panic("trying to exit from NULL process\n");
@@ -495,15 +503,26 @@ _Noreturn void process_exit(int exit_status) {
         if (!process_reparent(cpid, 0))
             panic("failed to reparent child process\n");
     }
+
+    process_files_free_fds(&proc->files);
     
+    proc->lifecycle.exit_status = exit_status;
+    proc->lifecycle.termination_signal = signo; 
+    proc->lifecycle.state = PROC_ZOMBIE;
+
     process_t* parent = process_lookup(proc->lifecycle.parent);
     if (parent)
         wait_queue_wake_all(&parent->lifecycle.children_wq);
 
-    proc->lifecycle.exit_status = exit_status;
-    proc->lifecycle.state = PROC_ZOMBIE;
-
     scheduler_exit_current();
+}
+
+_Noreturn void process_exit(int exit_status) {
+    process_terminate(exit_status, 0); 
+}
+
+_Noreturn void process_exit_signal(int32_t signo) {
+    process_terminate(0, signo);
 }
 
 process_t* process_get_current(void) {
@@ -531,9 +550,11 @@ pid_t process_waitpid(pid_t cpid, int* status) {
 
     if (!process_reap(child))
         goto cleanup;
-
-    if (status)
-        *status = child->lifecycle.exit_status;
+    
+    if (child->lifecycle.termination_signal != 0)
+        *status = child->lifecycle.termination_signal & 0x7F;
+    else
+        *status = (child->lifecycle.exit_status & 0xFF) << 8;
 
     arch_interrupt_restore(irq_state);
 
@@ -583,6 +604,9 @@ process_t* process_clone(const process_t* parent, const arch_trapframe_t* tf) {
     if (!process_stats_clone(&parent->stats, &process->stats))
         goto cleanup;
 
+    if (!signal_clone(&process->signals, &parent->signals))
+        goto cleanup;
+
     return process;
 
 cleanup:
@@ -617,6 +641,9 @@ uint8_t process_exec(process_t* process, arch_trapframe_t* tf, const char* path,
         goto cleanup;
     
     if (!elf_load_from_file(node, new_addr_space, &new_img))
+        goto cleanup;
+
+    if (!signal_exec_reset(&process->signals))
         goto cleanup;
 
     size_t stack_num_pages = 16; // TODO: this is initially 16 pages, eventually this will be able to grow but it isnt implemented yet 
@@ -656,4 +683,8 @@ cleanup:
     arch_address_space_destroy(new_addr_space);
     kfree(node);
     return 0;
-} 
+}
+
+void process_prepare_user_return(arch_trapframe_t* tf) {
+    signal_deliver_pending(tf);
+}

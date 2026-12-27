@@ -12,5 +12,6 @@ _Noreturn void sys_exit(int status);
 pid_t sys_fork(const arch_trapframe_t* tf);
 int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv);
 intptr_t sys_brk(uintptr_t new_addr);
+int32_t sys_kill(pid_t pid, int32_t sig);
 
 #endif

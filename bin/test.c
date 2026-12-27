@@ -103,7 +103,7 @@ static int8_t check_builtins(char* line) {
 static int32_t dispatch_command(char* line) {
     int32_t ret = -1; 
     char** argv = get_argv(line);
-    if (!argv)
+    if (!argv || !argv[0])
         goto cleanup;
 
     char path[FS_MAX_PATH_LENGTH] = { 0 };

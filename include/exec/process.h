@@ -9,6 +9,7 @@
 #include <arch/exec/proc.h>
 #include "exec/elf_types.h"
 #include "exec/wait_queue.h"
+#include "exec/signal.h"
 #include "fs/fs_types.h"
 
 #define PROC_INVALID_PID -1 
@@ -30,7 +31,8 @@ typedef struct process_lifecycle {
     vector_t children;
     wait_queue_t children_wq;
     proc_state_t state;
-    int exit_status;
+    int32_t exit_status;
+    int32_t termination_signal;
 } process_lifecycle_t;
 
 typedef struct process_memory {
@@ -73,6 +75,7 @@ typedef struct process {
     process_sched_t sched;
     process_files_t files;
     process_stats_t stats;
+    process_signals_t signals;
 } process_t;
 
 uint8_t process_init(void);
@@ -84,6 +87,8 @@ process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);
 pid_t process_waitpid(pid_t cpid, int* status);
 _Noreturn void process_exit(int exit_status);
+_Noreturn void process_exit_signal(int32_t signo);
 void process_register(process_t* new_proc, process_t* parent);
+void process_prepare_user_return(arch_trapframe_t* tf);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_

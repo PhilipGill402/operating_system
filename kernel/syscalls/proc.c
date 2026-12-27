@@ -2,13 +2,14 @@
 #include "memory/helpers.h"
 #include "memory/page_allocator.h"
 #include "exec/scheduler.h"
+#include <arch/asm/helpers.h>
 #include <sys/limits/fs.h>
 #include <stdlib.h>
 #include <helpers.h>
 #include <errno.h>
 
 pid_t sys_waitpid(pid_t pid, int* status) {
-    int child_status;
+    int32_t child_status;
     process_t* current_process = process_get_current();
     if (!current_process)
         panic("waitpid called with NULL current process\n");
@@ -141,5 +142,30 @@ intptr_t sys_brk(uintptr_t new_addr) {
     }
 
     return current_process->mem.heap_break; 
+}
+
+int32_t sys_kill(pid_t pid, int32_t sig) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("kill called with NULL current process\n");
+    
+    uintptr_t irq_state = arch_interrupt_save();
+
+    process_t* target = process_lookup(pid);
+    if (!target) {
+        arch_interrupt_restore(irq_state);
+        return ESRCH;
+    }
+    
+    // reject signals to kill kernel processes
+    if (target->mem.addr_space == arch_kernel_address_space()) {
+        arch_interrupt_restore(irq_state);
+        return EPERM;
+    }
+    
+    int32_t ret = signal_send(target, sig);
+
+    arch_interrupt_restore(irq_state);
+    return ret;
 }
 

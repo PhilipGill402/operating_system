@@ -99,6 +99,10 @@ riscv_trap_entry:
     ld t0, 248(sp)
     csrw sepc, t0
 
+# restore CSRs that control return
+    ld t0, 248(sp)
+    csrw sepc, t0
+
     ld t0, 256(sp)
     csrw sstatus, t0
 

@@ -37,6 +37,7 @@ void syscall_handler(arch_trapframe_t* tf) {
         case SYS_DUP: ret = (uint64_t)sys_dup(arg1); break;
         case SYS_DUP2: ret = (uint64_t)sys_dup2(arg1, arg2); break;
         case SYS_PIPE: ret = (uint64_t)sys_pipe((int32_t*)arg1); break; 
+        case SYS_KILL: ret = (uint64_t)sys_kill(arg1, arg2); break;
     }
     
     arch_trapframe_set_ret(tf, ret);
