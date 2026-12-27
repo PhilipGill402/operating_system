@@ -185,7 +185,11 @@ int main() {
         }
 
         int32_t child_ret = dispatch_command(buffer);
-        fprintf(serial_fd, "child returned with status %d\n", WEXITSTATUS(child_ret));
+
+        if (WTERMSIG(child_ret))
+            printf("child was terminated with signo %d\n", WTERMSIG(child_ret));
+        else
+            printf("child returned with status %d\n", WEXITSTATUS(child_ret));
     }
 
     close(serial_fd);

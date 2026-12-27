@@ -4,6 +4,7 @@
 #include "trapframe.h"
 
 #define SCAUSE_CODE_MASK       (~(1ULL << 63))
+#define SSTATUS_SPP (1UL << 8)
 
 #define SCAUSE_INST_ADDR_MISALIGNED     0
 #define SCAUSE_INST_ACCESS_FAULT        1
