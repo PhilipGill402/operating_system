@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <errno.h>
+#include <sys/proc.h>
 #include <sys/io.h>
 #include <sys/fb.h>
 #include <sys/poll.h>
@@ -50,15 +51,15 @@ int32_t fork();
 int32_t execve(const char* path, const char* argv[]);
 char* getcwd(char* buffer, size_t size);
 int32_t chdir(const char* path);
-int32_t getpid();
+pid_t getpid();
 void* brk(void* new_addr);
 void* sbrk(size_t increment);
 int32_t open(const char* path, uint32_t flags, mode_t mode);
 int32_t getdents(uint32_t fd, dirent_t* dents, uint32_t count);
-int32_t waitpid(uint32_t pid, int* status, uint32_t options);
+int32_t waitpid(pid_t pid, int* status, uint32_t options);
 int32_t close(uint32_t fd);
 int32_t lseek(uint32_t fd, uint32_t offset);
-int32_t kill(uint32_t pid, int32_t sig);
+int32_t kill(pid_t pid, int32_t sig);
 void* mmap(void* addr, uint32_t length, int32_t prot, int32_t flags, int32_t fd, uint32_t offset);
 int32_t munmap(void* addr, uint32_t length);
 int32_t fb_info(fb_info_t* info);

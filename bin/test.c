@@ -76,12 +76,19 @@ static intptr_t readline(int32_t fd, char* buffer, size_t size) {
 static int8_t check_builtins(char* line) {
     if (strncmp(line, "exit", 4) == 0) {
         exit(0);
-    } else if (strncmp(line, "cd ", 3) == 0) {
+    } else if (strncmp(line, "cd", 2) == 0) {
         char** argv = get_argv(line);
         if (!argv)
             return -1;
 
-        char* new_path = argv[1];
+        char* new_path;
+        if (argv[1] != NULL)
+            new_path = argv[1];
+        else {
+            new_path = malloc(2);
+            strncpy(new_path, "/", 2);
+        }
+
         if (!new_path) {
             free(argv);
             return -1;

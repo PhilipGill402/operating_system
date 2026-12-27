@@ -36,7 +36,7 @@ char* getcwd(char* buffer, size_t size) {
     return (char*)ret;
 }
 
-int32_t getpid() {
+pid_t getpid() {
     return (uint32_t)__sys0(SYS_GETPID);
 }
 
@@ -71,7 +71,7 @@ int32_t getdents(uint32_t fd, dirent_t* dents, uint32_t count) {
     return (uint32_t)__sys3(SYS_GETDENTS, fd, (uintptr_t)dents, count);
 }
 
-int32_t waitpid(uint32_t pid, int* status, uint32_t options) {
+int32_t waitpid(pid_t pid, int* status, uint32_t options) {
     return __sys3(SYS_WAITPID, pid, (uintptr_t)status, options);
 }
 
@@ -83,7 +83,7 @@ int32_t lseek(uint32_t fd, uint32_t offset) {
     return (int)__sys2(SYS_LSEEK, fd, offset);
 }
 
-int32_t kill(uint32_t pid, int32_t sig) {
+int32_t kill(pid_t pid, int32_t sig) {
     return (int)__sys2(SYS_KILL, pid, sig);
 }
 
