@@ -1,6 +1,8 @@
 #include <signal.h>
 #include <errno.h>
 
+#define SIGNAL_MASK(signo) (1U << ((signo) - 1))
+
 static const char* const signal_descriptions[NSIG] = {
     [0]       = "Unknown signal",
     [SIGHUP]  = "Hangup",
@@ -43,8 +45,9 @@ char* strsignal(int32_t signo) {
     return signal_descriptions[signo];
 }
 
-int32_t sigemptyset(sigset_t* set) {
+int sigemptyset(sigset_t* set) {
     if (!set) {
+        errno = EFAULT; 
         return -1;
     }
 
@@ -53,7 +56,58 @@ int32_t sigemptyset(sigset_t* set) {
     return 0;
 }
 
-int32_t sigfillset(sigset_t* set);
-int32_t sigaddset(sigset_t* set, int signo);
-int32_t sigdelset(sigset_t* set, int signo);
-int32_t sigismember(const sigset_t* set, int signo);
+int sigfillset(sigset_t* set) {
+    if (!set) {
+        errno = EFAULT;
+        return -1;
+    }
+
+    *set = UINT32_MAX;
+
+    return 0;
+}
+
+int sigaddset(sigset_t* set, int signo) {
+    if (!set) {
+        errno = EFAULT;
+        return -1;
+    }
+
+    if (signo <= 0 || signo >= NSIG) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    *set |= SIGNAL_MASK(signo);
+    
+    return 0;
+}
+
+int sigdelset(sigset_t* set, int signo) {
+    if (!set) {
+        errno = EFAULT;
+        return -1;
+    }
+
+    if (signo <= 0 || signo >= NSIG) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    *set &= ~SIGNAL_MASK(signo);
+
+    return 0;
+}
+int sigismember(const sigset_t* set, int signo) {
+    if (!set) {
+        errno = EFAULT;
+        return -1;
+    }
+
+    if (signo <= 0 || signo >= NSIG) {
+        errno = EINVAL;
+        return -1;
+    }
+
+    return (*set & SIGNAL_MASK(signo)) != 0; 
+}
