@@ -1,8 +1,9 @@
 #include "fs/pipe.h"
 #include "memory/heap.h"
+#include "exec/signal.h"
+#include "exec/process.h"
 #include <arch/asm/helpers.h>
-
-#include <log.h>
+#include <errno.h>
 
 fs_node_t* pipe_create() {
     fs_node_t* node = NULL;
@@ -96,7 +97,11 @@ int32_t pipe_read(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buff
             return 0;
         }
 
-        wait_queue_wait(&pipe->read_wq);
+        int32_t ret = wait_queue_wait_interruptible(&pipe->read_wq);
+        if (ret < 0) {
+            arch_interrupt_restore(irq_state);
+            return ret;
+        }
     }
 
     size_t copy_size = size > pipe->count ? pipe->count : size;
@@ -133,12 +138,18 @@ int32_t pipe_write(fs_node_t* node, char* buffer, uint32_t offset, uint32_t size
         return -1;
     }
     
-    while (pipe->count == PIPE_CAPACITY && pipe->readers > 0)
-        wait_queue_wait(&pipe->write_wq);
+    while (pipe->count == PIPE_CAPACITY && pipe->readers > 0) {
+        int32_t ret = wait_queue_wait_interruptible(&pipe->write_wq);
+        if (ret < 0) {
+            arch_interrupt_restore(irq_state);
+            return ret;
+        }
+    }
 
     if (pipe->readers == 0) {
+        signal_send(process_get_current(), SIGPIPE); 
         arch_interrupt_restore(irq_state);
-        return -1;
+        return EPIPE;
     }
 
     size_t copy_size = size > (PIPE_CAPACITY - pipe->count) ? (PIPE_CAPACITY - pipe->count) : size;

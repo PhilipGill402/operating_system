@@ -1,4 +1,5 @@
-#include <sys/signals.h>
+#include <signal.h>
+#include <errno.h>
 
 static const char* const signal_descriptions[NSIG] = {
     [0]       = "Unknown signal",
@@ -42,4 +43,17 @@ char* strsignal(int32_t signo) {
     return signal_descriptions[signo];
 }
 
+int32_t sigemptyset(sigset_t* set) {
+    if (!set) {
+        return -1;
+    }
 
+    *set = 0;
+
+    return 0;
+}
+
+int32_t sigfillset(sigset_t* set);
+int32_t sigaddset(sigset_t* set, int signo);
+int32_t sigdelset(sigset_t* set, int signo);
+int32_t sigismember(const sigset_t* set, int signo);

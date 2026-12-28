@@ -56,7 +56,7 @@ void* brk(void* new_addr);
 void* sbrk(size_t increment);
 int32_t open(const char* path, uint32_t flags, mode_t mode);
 int32_t getdents(uint32_t fd, dirent_t* dents, uint32_t count);
-int32_t waitpid(pid_t pid, int* status, uint32_t options);
+int32_t waitpid(pid_t pid, int32_t* status, uint32_t options);
 int32_t close(uint32_t fd);
 int32_t lseek(uint32_t fd, uint32_t offset);
 int32_t kill(pid_t pid, int32_t sig);

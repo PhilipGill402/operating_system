@@ -19,7 +19,7 @@ void syscall_handler(arch_trapframe_t* tf) {
     uint64_t ret = 0;
 
     switch(sys_num) {
-        case SYS_WAITPID: ret = (uint64_t)sys_waitpid(arg1, (int*)arg2); break;
+        case SYS_WAITPID: ret = (uint64_t)sys_waitpid(arg1, (int32_t*)arg2, arg3); break;
         case SYS_GETPID: ret = (uint64_t)sys_getpid(); break;
         case SYS_GETPPID: ret = (uint64_t)sys_getppid(); break;
         case SYS_YIELD: sys_yield(); break;

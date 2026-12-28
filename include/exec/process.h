@@ -24,6 +24,7 @@ typedef enum {
     PROC_BLOCKED,
     PROC_ZOMBIE,
     PROC_TERMINATED,
+    PROC_STOPPED
 } proc_state_t;
 
 typedef struct process_lifecycle {
@@ -33,6 +34,9 @@ typedef struct process_lifecycle {
     proc_state_t state;
     int32_t exit_status;
     int32_t termination_signal;
+    int32_t stop_signal;
+    uint8_t stop_report_pending;
+    uint8_t continue_report_pending;
 } process_lifecycle_t;
 
 typedef struct process_memory {
@@ -49,7 +53,8 @@ typedef struct process_memory {
 typedef struct process_sched {
     uint8_t priority;
     uint8_t ticks_remaining;
-    // TODO: add wait queue stuff here
+    wait_queue_t* waiting_on;
+    uint8_t wait_interruptible;
 } process_sched_t;
 
 typedef struct process_files {
@@ -85,10 +90,12 @@ process_t* process_clone(const process_t* parent, const arch_trapframe_t* tf);
 uint8_t process_exec(process_t* process, arch_trapframe_t* tf, const char* path, int argc, const char* const* argv);
 process_t* process_lookup(pid_t pid);
 process_t* process_get_current(void);
-pid_t process_waitpid(pid_t cpid, int* status);
+pid_t process_waitpid(pid_t cpid, int32_t* status, uint32_t options);
 _Noreturn void process_exit(int exit_status);
 _Noreturn void process_exit_signal(int32_t signo);
 void process_register(process_t* new_proc, process_t* parent);
 void process_prepare_user_return(arch_trapframe_t* tf);
+void process_stop_current(int32_t signo);
+void process_continue(process_t* target, int32_t signo);
 
 #endif // !INCLUDE_EXEC_PROCESS_H_

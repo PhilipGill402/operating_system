@@ -8,7 +8,7 @@
 #include <helpers.h>
 #include <errno.h>
 
-pid_t sys_waitpid(pid_t pid, int* status) {
+pid_t sys_waitpid(pid_t pid, int32_t* status, uint32_t options) {
     int32_t child_status;
     process_t* current_process = process_get_current();
     if (!current_process)
@@ -17,7 +17,7 @@ pid_t sys_waitpid(pid_t pid, int* status) {
     if (status && !memory_validate_user_range((uintptr_t)status, sizeof(int), current_process->mem.addr_space, ARCH_PAGE_WRITE))
         return EFAULT;
     
-    pid_t ret = process_waitpid(pid, &child_status);
+    pid_t ret = process_waitpid(pid, &child_status, options);
     if (ret == PROC_INVALID_PID)
         return ESRCH;
 

@@ -1,8 +1,10 @@
-#ifndef LIBC_SYS_SIGNALS_H_
-#define LIBC_SYS_SIGNALS_H_
+#ifndef LIBC_INCLUDE_SIGNAL_H_
+#define LIBC_INCLUDE_SIGNAL_H_
 
 #include <stdint.h>
 #include <stddef.h>
+
+typedef uint32_t sigset_t;
 
 #define SIGHUP      1   // Hangup
 #define SIGINT      2   // Interrupt
@@ -38,12 +40,11 @@
                         
 #define NSIG 32
 
-#define WEXITSTATUS(status) (((status) >> 8) & 0xFF)
-#define WTERMSIG(status)    ((status) & 0x7F)
-
-#define WIFEXITED(status)   (WTERMSIG(status) == 0)
-#define WIFSIGNALED(status) (WTERMSIG(status) != 0 && WTERMSIG(status) != 0x7F)
-
 char* strsignal(int32_t signo);
+int sigemptyset(sigset_t* set);
+int sigfillset(sigset_t* set);
+int sigaddset(sigset_t* set, int signo);
+int sigdelset(sigset_t* set, int signo);
+int sigismember(const sigset_t* set, int signo);
 
 #endif // !LIBC_SYS_SIGNALS_H_

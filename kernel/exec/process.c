@@ -1,6 +1,7 @@
 #include <vector.h>
 #include <stdlib.h>
 #include <helpers.h>
+#include <sys/wait.h>
 #include <arch/asm/helpers.h>
 #include <arch/memory/paging.h>
 #include <arch/memory/memory_map.h>
@@ -264,6 +265,8 @@ static uint8_t process_sched_init(process_sched_t* sched) {
 
     sched->priority = PROC_DEFAULT_PRIORITY;
     sched->ticks_remaining = 0;
+    sched->waiting_on = NULL;
+    sched->wait_interruptible = 0;
 
     return 1;
 }
@@ -511,8 +514,10 @@ _Noreturn static void process_terminate(int32_t exit_status, int32_t signo) {
     proc->lifecycle.state = PROC_ZOMBIE;
 
     process_t* parent = process_lookup(proc->lifecycle.parent);
-    if (parent)
+    if (parent) {
+        signal_send(parent, SIGCHLD);
         wait_queue_wake_all(&parent->lifecycle.children_wq);
+    }
 
     scheduler_exit_current();
 }
@@ -529,8 +534,16 @@ process_t* process_get_current(void) {
     return scheduler_get_current();
 }
 
-pid_t process_waitpid(pid_t cpid, int* status) {
+pid_t process_waitpid(pid_t cpid, int32_t* status, uint32_t options) {
+    if (options & ~(WNOHANG | WUNTRACED | WCONTINUED))
+        return EINVAL;
+
     uintptr_t irq_state = arch_interrupt_save();
+
+    int32_t ret = PROC_INVALID_PID; 
+    uint8_t wnohang = (options & WNOHANG) != 0;
+    uint8_t wuntraced = (options & WUNTRACED) != 0;
+    uint8_t wcontinued = (options & WCONTINUED) != 0;
     
     process_t* child = process_lookup(cpid);
     if (!child)
@@ -542,27 +555,53 @@ pid_t process_waitpid(pid_t cpid, int* status) {
 
     if (child->lifecycle.parent != parent->pid)
         goto cleanup; 
-
-    while (child->lifecycle.state != PROC_ZOMBIE) {
-        if (!wait_queue_wait(&parent->lifecycle.children_wq))
-            goto cleanup;
-    }
-
-    if (!process_reap(child))
-        goto cleanup;
     
-    if (child->lifecycle.termination_signal != 0)
-        *status = child->lifecycle.termination_signal & 0x7F;
-    else
-        *status = (child->lifecycle.exit_status & 0xFF) << 8;
+    while (1) {
+        if (child->lifecycle.state == PROC_ZOMBIE) {
+            if (status) {
+                if (child->lifecycle.termination_signal != 0)
+                    *status = child->lifecycle.termination_signal & 0x7F;
+                else
+                    *status = (child->lifecycle.exit_status & 0xFF) << 8;
+            } 
 
-    arch_interrupt_restore(irq_state);
+            if (!process_reap(child))
+                goto cleanup;
 
-    return cpid;
+            arch_interrupt_restore(irq_state);
+            return cpid;
+        } else if (wuntraced && child->lifecycle.state == PROC_STOPPED && child->lifecycle.stop_report_pending) {
+            if (status)
+                *status = ((child->lifecycle.stop_signal & 0xFF) << 8) | 0x7F;
 
+            child->lifecycle.stop_report_pending = 0;
+            child->lifecycle.stop_signal = 0;
+
+            arch_interrupt_restore(irq_state);
+            return cpid;
+        } else if (wcontinued && child->lifecycle.continue_report_pending) {
+            if (status)
+                *status = 0xFFFF;
+
+            child->lifecycle.continue_report_pending = 0;
+
+            arch_interrupt_restore(irq_state);
+            return cpid;
+        } else if (wnohang) {
+            arch_interrupt_restore(irq_state);
+            return 0;
+        }
+
+        int32_t result = wait_queue_wait_interruptible(&parent->lifecycle.children_wq);
+        if (result < 0) {
+            ret = result;
+            goto cleanup;
+        } 
+    }
+        
 cleanup:
     arch_interrupt_restore(irq_state);
-    return PROC_INVALID_PID;
+    return ret;
 }
 
 process_t* process_clone(const process_t* parent, const arch_trapframe_t* tf) {
@@ -688,3 +727,58 @@ cleanup:
 void process_prepare_user_return(arch_trapframe_t* tf) {
     signal_deliver_pending(tf);
 }
+
+void process_stop_current(int32_t signo) {
+    uintptr_t irq_state = arch_interrupt_save(); 
+
+    process_t* process = process_get_current();
+    if (!process)
+        panic("NULL current process in 'process_stop_current'\n");
+
+    process->lifecycle.state = PROC_STOPPED;
+    process->lifecycle.stop_signal = signo;
+    process->lifecycle.stop_report_pending = 1;
+    process->lifecycle.continue_report_pending = 0;
+    
+    process_t* parent = process_lookup(process->lifecycle.parent);
+    if (parent) {
+        signal_send(parent, SIGCHLD);
+        wait_queue_wake_all(&parent->lifecycle.children_wq);
+    }
+    
+
+    scheduler_schedule();
+    
+    arch_interrupt_restore(irq_state);
+}
+
+void process_continue(process_t* target, int32_t signo) {
+    if (!target)
+        return;
+    
+
+    uintptr_t irq_state = arch_interrupt_save();
+
+    if (target->lifecycle.state != PROC_STOPPED) {
+        arch_interrupt_restore(irq_state);
+        return;
+    } 
+    
+    target->lifecycle.state = PROC_READY;
+    target->lifecycle.stop_report_pending = 0;
+    
+    if (signo == SIGCONT) {
+        target->lifecycle.continue_report_pending = 1;
+        
+        process_t* parent = process_lookup(target->lifecycle.parent);
+        if (parent) {
+            signal_send(parent, SIGCHLD);
+            wait_queue_wake_all(&parent->lifecycle.children_wq);
+        }
+    }
+
+    scheduler_admit_ready(target);
+
+    arch_interrupt_restore(irq_state);
+}
+

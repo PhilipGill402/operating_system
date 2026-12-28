@@ -204,3 +204,15 @@ void scheduler_tick(uint8_t from_user) {
     }
 }
 
+uint8_t scheduler_admit_ready(process_t* proc) {
+    if (!proc)
+        return 0;
+
+    if (proc->lifecycle.state != PROC_READY)
+        return 0;
+
+    enqueue(&ready_queue, &proc);
+
+    return 1;
+}
+

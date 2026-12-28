@@ -4,7 +4,7 @@
 #include <arch/exec/proc.h>
 #include "exec/process.h"
 
-pid_t sys_waitpid(pid_t pid, int* status);
+pid_t sys_waitpid(pid_t pid, int32_t* status, uint32_t options);
 pid_t sys_getpid(void);
 pid_t sys_getppid(void);
 void sys_yield(void);

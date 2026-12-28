@@ -71,7 +71,7 @@ int32_t getdents(uint32_t fd, dirent_t* dents, uint32_t count) {
     return (uint32_t)__sys3(SYS_GETDENTS, fd, (uintptr_t)dents, count);
 }
 
-int32_t waitpid(pid_t pid, int* status, uint32_t options) {
+int32_t waitpid(pid_t pid, int32_t* status, uint32_t options) {
     return __sys3(SYS_WAITPID, pid, (uintptr_t)status, options);
 }
 

@@ -51,9 +51,10 @@ ssize_t input_buffer_read(uint8_t* buffer, size_t count) {
     uintptr_t irq_state = arch_interrupt_save();
     
     while (input_buffer.size == 0) {
-        if (!wait_queue_wait(&input_buffer.read_wq)) {
+        int32_t ret = wait_queue_wait_interruptible(&input_buffer.read_wq); 
+        if (ret < 0) {
             arch_interrupt_restore(irq_state);
-            return EIO;
+            return ret;
         }
     }
     

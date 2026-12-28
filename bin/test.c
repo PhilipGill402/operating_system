@@ -4,7 +4,8 @@
 #include <stdlib.h>
 #include <stddef.h>
 #include <vector.h>
-#include <sys/signals.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <sys/limits/proc.h>
 #include <sys/limits/fs.h>
 

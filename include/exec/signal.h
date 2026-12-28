@@ -21,6 +21,7 @@ uint8_t signal_valid(int32_t signo);
 int32_t signal_send(process_t* target, int32_t signo);
 
 uint8_t signal_has_pending(const process_t* process);
+uint8_t signal_should_interrupt(const process_t* process);
 signal_set_t signal_get_deliverable(const process_t* process);
 int32_t signal_next_pending(const process_t* process);
 void signal_clear_pending(process_t* process, int32_t signo);
