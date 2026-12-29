@@ -28,6 +28,7 @@
 #define SYS_GETPPID     64
 #define SYS_MMAP        90
 #define SYS_MUNMAP      91
+#define SYS_SIGPROCMASK 126
 #define SYS_GETDENTS    141
 #define SYS_POLL        168
 #define SYS_GETCWD      183

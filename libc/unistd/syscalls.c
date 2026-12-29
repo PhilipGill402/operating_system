@@ -127,3 +127,7 @@ int32_t pipe(int32_t pipefd[2]) {
     return __sys1(SYS_PIPE, (uintptr_t)pipefd);
 }
 
+int32_t sigprocmask(int32_t how, const sigset_t* set, sigset_t* oldset) {
+    return __sys3(SYS_SIGPROCMASK, how, (uintptr_t)set, (uintptr_t)oldset);
+}
+

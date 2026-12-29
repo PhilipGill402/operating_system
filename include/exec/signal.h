@@ -29,4 +29,8 @@ void signal_clear_pending(process_t* process, int32_t signo);
 void signal_deliver_pending(arch_trapframe_t* tf);
 void signal_default_action(int32_t signo);
 
+void signal_block(process_t* process, signal_set_t mask);
+void signal_unblock(process_t* process, signal_set_t mask);
+void signal_set_mask(process_t* process, signal_set_t mask);
+
 #endif

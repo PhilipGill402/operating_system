@@ -40,6 +40,10 @@ typedef uint32_t sigset_t;
                         
 #define NSIG 32
 
+#define SIG_BLOCK   0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
+
 char* strsignal(int32_t signo);
 int sigemptyset(sigset_t* set);
 int sigfillset(sigset_t* set);

@@ -4,6 +4,7 @@
 #include "exec/scheduler.h"
 #include <arch/asm/helpers.h>
 #include <sys/limits/fs.h>
+#include <sys/signals.h>
 #include <stdlib.h>
 #include <helpers.h>
 #include <errno.h>
@@ -167,5 +168,70 @@ int32_t sys_kill(pid_t pid, int32_t sig) {
 
     arch_interrupt_restore(irq_state);
     return ret;
+}
+
+int32_t sys_sigprocmask(int32_t how, const signal_set_t* set, signal_set_t* oldset) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("sigprocmask called with NULL current process\n");
+    
+    if (set && how != SIG_BLOCK && how != SIG_UNBLOCK && how != SIG_SETMASK)
+        return EINVAL;
+
+    uintptr_t irq_state = arch_interrupt_save();
+    
+
+    signal_set_t kset = 0;
+    signal_set_t koldset = current_process->signals.blocked;
+    if (set) {
+        if (!memory_validate_user_range((uintptr_t)set, sizeof(signal_set_t), current_process->mem.addr_space, ARCH_PAGE_READ)) {
+            arch_interrupt_restore(irq_state);
+            return EFAULT;
+        }
+
+        if (!memory_copy_from_user(&kset, set, sizeof(signal_set_t), current_process->mem.addr_space)) {
+            arch_interrupt_restore(irq_state);
+            return EFAULT;
+        }
+    }
+
+    if (oldset) {
+        if (!memory_validate_user_range((uintptr_t)oldset, sizeof(signal_set_t), current_process->mem.addr_space, ARCH_PAGE_WRITE))  {
+            arch_interrupt_restore(irq_state);
+            return EFAULT;
+        }
+        
+        if (!memory_copy_to_user(oldset, &koldset, sizeof(signal_set_t), current_process->mem.addr_space)) {
+            arch_interrupt_restore(irq_state);
+            return EFAULT;
+        }
+    }
+    
+    if (!set) {
+        arch_interrupt_restore(irq_state);
+        return 0;
+    }
+
+    switch (how) {
+        case SIG_BLOCK: {
+            signal_block(current_process, kset);         
+        } break;
+
+        case SIG_UNBLOCK: {
+            signal_unblock(current_process, kset);
+        } break;
+
+        case SIG_SETMASK: {
+            signal_set_mask(current_process, kset);
+        } break;
+
+        default: {
+            arch_interrupt_restore(irq_state);
+            return EINVAL;
+        }  
+    }
+
+    arch_interrupt_restore(irq_state);
+    return 0; 
 }
 

@@ -176,3 +176,24 @@ void signal_deliver_pending(arch_trapframe_t* tf) {
 
     arch_interrupt_restore(irq_state);
 }
+
+void signal_block(process_t* process, signal_set_t mask) {
+    if (!process)
+        return;
+    
+    process->signals.blocked |= mask & ~SIGNAL_UNBLOCKABLE;
+}
+
+void signal_unblock(process_t* process, signal_set_t mask) {
+    if (!process)
+        return;
+
+    process->signals.blocked &= ~mask;
+}
+
+void signal_set_mask(process_t* process, signal_set_t mask) {
+    if (!process)
+        return;
+
+    process->signals.blocked = (mask & ~SIGNAL_UNBLOCKABLE);
+}
