@@ -26,13 +26,13 @@ uint8_t vfs_poll(fs_node_t* node, uint32_t offset) {
     return 0;
 }
 
-fs_dirent_t* vfs_readdir(fs_node_t* node, uint32_t index) {
+sys_dirent_t* vfs_readdir(fs_node_t* node, uint32_t index) {
     if (index >= mount_count)
         return NULL;
 
     mount_t mount = mount_table[index];
     
-    fs_dirent_t* dirent = kmalloc(sizeof(fs_dirent_t));
+    sys_dirent_t* dirent = kmalloc(sizeof(sys_dirent_t));
     strcpy(dirent->name, mount.name);
     dirent->inode = index;
 

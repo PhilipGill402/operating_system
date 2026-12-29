@@ -1,6 +1,5 @@
 #include "fs/fs_types.h"
 #include "fs/pipe.h"
-#include <sys/io.h>
 #include <log.h>
 
 fs_node_t* fs_root;

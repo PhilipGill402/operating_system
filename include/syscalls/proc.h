@@ -13,6 +13,6 @@ pid_t sys_fork(const arch_trapframe_t* tf);
 int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv);
 intptr_t sys_brk(uintptr_t new_addr);
 int32_t sys_kill(pid_t pid, int32_t sig);
-int32_t sys_sigprocmask(int32_t how, const signal_set_t* set, signal_set_t* oldset);
+int32_t sys_sigprocmask(int32_t how, const sigset_t* set, sigset_t* oldset);
 
 #endif

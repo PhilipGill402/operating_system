@@ -28,6 +28,10 @@ CFLAGS := \
 	-march=rv64imac \
 	-mabi=lp64
 
+UAPI_INC ?= $(abspath ../include)
+
+CPPFLAGS += -I$(UAPI_INC)
+
 ASFLAGS := \
 	-march=rv64imac \
 	-mabi=lp64

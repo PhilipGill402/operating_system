@@ -3,8 +3,8 @@
 #include "memory/page_allocator.h"
 #include "exec/scheduler.h"
 #include <arch/asm/helpers.h>
-#include <sys/limits/fs.h>
-#include <sys/signals.h>
+#include <limits.h>
+#include <uapi/signal.h>
 #include <stdlib.h>
 #include <helpers.h>
 #include <errno.h>
@@ -73,9 +73,9 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
         panic("exec called with NULL current process");
     
     int32_t argc = 0;
-    char* kargv[PROC_MAX_ARGV + 1] = { 0 };
+    char* kargv[ARGV_MAX + 1] = { 0 };
     int32_t ret = 0;
-    while (argc < PROC_MAX_ARGV) {
+    while (argc < ARGV_MAX) {
         const char* user_arg = NULL;
         if (!memory_copy_from_user(&user_arg, &argv[argc], sizeof(user_arg), current_process->mem.addr_space)) {
             ret = EFAULT;
@@ -85,13 +85,13 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
         if (!user_arg)
             break;
 
-        kargv[argc] = kzmalloc(PROC_MAX_ARGV_LENGTH);
+        kargv[argc] = kzmalloc(ARGV_LENGTH_MAX);
         if (!kargv[argc]) {
             ret = ENOMEM;
             goto cleanup;
         }
 
-        if (!memory_copy_string_from_user(kargv[argc], user_arg, PROC_MAX_ARGV_LENGTH, current_process->mem.addr_space)) {
+        if (!memory_copy_string_from_user(kargv[argc], user_arg, ARGV_LENGTH_MAX, current_process->mem.addr_space)) {
             ret = EFAULT;
             goto cleanup;
         }
@@ -99,8 +99,8 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
         ++argc;
     }
     
-    char kpath[FS_MAX_PATH_LENGTH];
-    if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space)) {
+    char kpath[PATH_MAX];
+    if (!memory_copy_string_from_user(kpath, path, PATH_MAX, current_process->mem.addr_space)) {
         ret = EFAULT;
         goto cleanup;
     }
@@ -111,7 +111,7 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
     }
 
 cleanup:
-    for (size_t i = 0; i < PROC_MAX_ARGV; ++i) {
+    for (size_t i = 0; i < ARGV_MAX; ++i) {
         if (kargv[i])
             kfree(kargv[i]);
     }
@@ -170,7 +170,7 @@ int32_t sys_kill(pid_t pid, int32_t sig) {
     return ret;
 }
 
-int32_t sys_sigprocmask(int32_t how, const signal_set_t* set, signal_set_t* oldset) {
+int32_t sys_sigprocmask(int32_t how, const sigset_t* set, sigset_t* oldset) {
     process_t* current_process = process_get_current();
     if (!current_process)
         panic("sigprocmask called with NULL current process\n");
@@ -181,27 +181,27 @@ int32_t sys_sigprocmask(int32_t how, const signal_set_t* set, signal_set_t* olds
     uintptr_t irq_state = arch_interrupt_save();
     
 
-    signal_set_t kset = 0;
-    signal_set_t koldset = current_process->signals.blocked;
+    sigset_t kset = 0;
+    sigset_t koldset = current_process->signals.blocked;
     if (set) {
-        if (!memory_validate_user_range((uintptr_t)set, sizeof(signal_set_t), current_process->mem.addr_space, ARCH_PAGE_READ)) {
+        if (!memory_validate_user_range((uintptr_t)set, sizeof(sigset_t), current_process->mem.addr_space, ARCH_PAGE_READ)) {
             arch_interrupt_restore(irq_state);
             return EFAULT;
         }
 
-        if (!memory_copy_from_user(&kset, set, sizeof(signal_set_t), current_process->mem.addr_space)) {
+        if (!memory_copy_from_user(&kset, set, sizeof(sigset_t), current_process->mem.addr_space)) {
             arch_interrupt_restore(irq_state);
             return EFAULT;
         }
     }
 
     if (oldset) {
-        if (!memory_validate_user_range((uintptr_t)oldset, sizeof(signal_set_t), current_process->mem.addr_space, ARCH_PAGE_WRITE))  {
+        if (!memory_validate_user_range((uintptr_t)oldset, sizeof(sigset_t), current_process->mem.addr_space, ARCH_PAGE_WRITE))  {
             arch_interrupt_restore(irq_state);
             return EFAULT;
         }
         
-        if (!memory_copy_to_user(oldset, &koldset, sizeof(signal_set_t), current_process->mem.addr_space)) {
+        if (!memory_copy_to_user(oldset, &koldset, sizeof(sigset_t), current_process->mem.addr_space)) {
             arch_interrupt_restore(irq_state);
             return EFAULT;
         }

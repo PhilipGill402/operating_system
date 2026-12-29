@@ -6,14 +6,13 @@
 #include <vector.h>
 #include <signal.h>
 #include <sys/wait.h>
-#include <sys/limits/proc.h>
-#include <sys/limits/fs.h>
+#include <limits.h>
 
 static int32_t serial_fd;
 
 static char** get_argv(char* line) {
     vector_t argv_vec = strtok(line, ' ');
-    size_t argv_size = argv_vec.size + 1 > PROC_MAX_ARGV ? PROC_MAX_ARGV : argv_vec.size + 1;
+    size_t argv_size = argv_vec.size + 1 > ARGV_MAX ? ARGV_MAX : argv_vec.size + 1;
     char** argv = malloc(sizeof(char*) * argv_size);
     if (!argv)
         goto cleanup;
@@ -113,7 +112,7 @@ static int32_t dispatch_command(char* line) {
     if (!argv || !argv[0])
         goto cleanup;
 
-    char path[FS_MAX_PATH_LENGTH] = { 0 };
+    char path[PATH_MAX] = { 0 };
     strcpy(path, "/bin/");
     strcat(path, argv[0]);
 
@@ -143,8 +142,8 @@ cleanup:
 }
 
 static void print_prompt() {
-    char buffer[FS_MAX_PATH_LENGTH];
-    if (getcwd(buffer, FS_MAX_PATH_LENGTH))
+    char buffer[PATH_MAX];
+    if (getcwd(buffer, PATH_MAX))
         printf(buffer);
     printf(" >> ");
 }

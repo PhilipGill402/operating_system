@@ -26,6 +26,10 @@ CFLAGS := \
 	-Wall \
 	-Wextra
 
+UAPI_INC ?= $(abspath ../include)
+
+CPPFLAGS += -I$(UAPI_INC)
+
 ARFLAGS := rcs
 
 C_SOURCES := $(shell find . -type f -name '*.c' \

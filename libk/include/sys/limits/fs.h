@@ -1,6 +1,0 @@
-#ifndef LIBK_INCLUDE_SYS_LIMITS_FS_H_
-#define LIBK_INCLUDE_SYS_LIMITS_FS_H_
-
-#define FS_MAX_PATH_LENGTH 256
-
-#endif

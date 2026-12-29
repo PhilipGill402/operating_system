@@ -6,8 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stack.h>
-#include <sys/limits/fs.h>
-#include <sys/io.h>
+#include <limits.h>
+#include <uapi/io.h>
 
 #include <log.h>
 
@@ -58,8 +58,8 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
     if (!current_process)
         panic("open called with NULL current process");
     
-    char kpath[FS_MAX_PATH_LENGTH];
-    if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space))
+    char kpath[PATH_MAX];
+    if (!memory_copy_string_from_user(kpath, path, PATH_MAX, current_process->mem.addr_space))
         return EFAULT;
     
     fs_node_t* file = resolve_path(kpath, current_process->files.cwd);
@@ -67,7 +67,7 @@ int32_t sys_open(const char* path, int32_t flags, int32_t mode) {
         return ENOENT;
     
     int32_t fd = -1;
-    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+    for (size_t i = 0; i < FDS_MAX; ++i) {
         file_desc_t* file_desc = current_process->files.fds[i];
         if (!file_desc) {
             fd = i;
@@ -109,7 +109,7 @@ intptr_t sys_getcwd(char* buffer, size_t size) {
     if (!memory_validate_user_range((uintptr_t)buffer, size, current_process->mem.addr_space, ARCH_PAGE_WRITE))
         return EFAULT;
     
-    size_t buf_size = size > FS_MAX_PATH_LENGTH ? FS_MAX_PATH_LENGTH : size;
+    size_t buf_size = size > PATH_MAX ? PATH_MAX : size;
     char kbuffer[buf_size];
 
     stack_t node_stack = stack_create(sizeof(fs_node_t*));
@@ -191,8 +191,8 @@ int32_t sys_chdir(const char* path) {
     if (!current_process)
         panic("chdir called with NULL current process\n");
 
-    char kpath[FS_MAX_PATH_LENGTH]; 
-    if (!memory_copy_string_from_user(kpath, path, FS_MAX_PATH_LENGTH, current_process->mem.addr_space))
+    char kpath[PATH_MAX]; 
+    if (!memory_copy_string_from_user(kpath, path, PATH_MAX, current_process->mem.addr_space))
         return EFAULT;
 
     fs_node_t* new_cwd = resolve_path(kpath, current_process->files.cwd);
@@ -210,7 +210,7 @@ ssize_t sys_read(int32_t fd, void* buffer, size_t count) {
     if (!current_process)
         panic("read called with NULL current process\n");
     
-    if (fd < 0 || fd >= PROC_MAX_FDS)
+    if (fd < 0 || fd >= FDS_MAX)
         return EBADF;
 
     file_desc_t* file_desc = current_process->files.fds[fd];
@@ -245,12 +245,12 @@ ssize_t sys_read(int32_t fd, void* buffer, size_t count) {
     return offset;
 }
 
-ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
+ssize_t sys_getdents(int32_t fd, sys_dirent_t* dirents, size_t count) {
     process_t* current_process = process_get_current();
     if (!current_process)
         panic("getdents called with NULL current process\n");
 
-    if (fd < 0 || fd >= PROC_MAX_FDS)
+    if (fd < 0 || fd >= FDS_MAX)
         return EBADF;
     
     file_desc_t* file_desc = current_process->files.fds[fd];
@@ -265,10 +265,10 @@ ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
     while (count > 0) {
         size_t batch_size = count > max_batch_size ? max_batch_size : count;
         size_t batch_dirents_written = 0;
-        fs_dirent_t kdirents[batch_size];
+        sys_dirent_t kdirents[batch_size];
 
         for (size_t i = 0; i < batch_size; ++i) {
-            fs_dirent_t* dirent = (fs_dirent_t*)fs_readdir(node, offset);
+            sys_dirent_t* dirent = (sys_dirent_t*)fs_readdir(node, offset);
             if (!dirent)
                 break;
             
@@ -279,7 +279,7 @@ ssize_t sys_getdents(int32_t fd, fs_dirent_t* dirents, size_t count) {
         if (batch_dirents_written == 0)
             break;
 
-        if (!memory_copy_to_user(dirents + dirents_written, kdirents, sizeof(fs_dirent_t) * batch_dirents_written, current_process->mem.addr_space))
+        if (!memory_copy_to_user(dirents + dirents_written, kdirents, sizeof(sys_dirent_t) * batch_dirents_written, current_process->mem.addr_space))
             return dirents_written > 0 ? dirents_written : EFAULT;
 
         file_desc->offset = offset;
@@ -299,14 +299,14 @@ int32_t sys_dup(int32_t fd) {
     if (!current_process)
         panic("dup called with NULL current process\n");
 
-    if (fd < 0 || fd >= PROC_MAX_FDS)
+    if (fd < 0 || fd >= FDS_MAX)
         return EBADF;
 
     file_desc_t* original_fd = current_process->files.fds[fd];
     if (!original_fd)
         return EBADF;
 
-    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+    for (size_t i = 0; i < FDS_MAX; ++i) {
         file_desc_t* new_fd = current_process->files.fds[i];
         if (!new_fd) {
             current_process->files.fds[i] = original_fd;
@@ -323,10 +323,10 @@ int32_t sys_dup2(int32_t old_fd, int32_t new_fd) {
     if (!current_process)
         panic("dup called with NULL current process\n");
 
-    if (old_fd < 0 || old_fd >= PROC_MAX_FDS)
+    if (old_fd < 0 || old_fd >= FDS_MAX)
         return EBADF;
     
-    if (new_fd < 0 || new_fd >= PROC_MAX_FDS)
+    if (new_fd < 0 || new_fd >= FDS_MAX)
         return EBADF;
 
     file_desc_t* old_file_desc = current_process->files.fds[old_fd];
@@ -356,7 +356,7 @@ int32_t sys_pipe(int32_t pipefd[2]) {
 
     int32_t kpipefd[2] = { -1, -1 };
     size_t idx = 0;
-    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+    for (size_t i = 0; i < FDS_MAX; ++i) {
         if (!current_process->files.fds[i]) {
             kpipefd[idx++] = (int32_t)i;
         

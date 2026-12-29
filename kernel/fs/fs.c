@@ -76,7 +76,7 @@ int32_t fs_read(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buffer
     return node->read(node, offset, size, buffer);
 }
 
-fs_dirent_t* fs_readdir(fs_node_t* node, uint32_t index) {
+sys_dirent_t* fs_readdir(fs_node_t* node, uint32_t index) {
     if (!node || !node->readdir) {
         return NULL;
     }

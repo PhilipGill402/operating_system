@@ -3,7 +3,7 @@
 uint8_t dev_poll(fs_node_t* node, uint32_t offset);
 int32_t dev_read(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buffer);
 int32_t dev_writefile(fs_node_t* node, char* buffer, uint32_t offset, uint32_t size);
-fs_dirent_t* dev_readdir(fs_node_t* node, uint32_t index);
+sys_dirent_t* dev_readdir(fs_node_t* node, uint32_t index);
 fs_node_t* dev_finddir(fs_node_t* node, char* name);
 fs_node_t* dev_parent(fs_node_t* node);
 
@@ -84,8 +84,8 @@ int32_t dev_writefile(fs_node_t* node, char* buffer, uint32_t offset, uint32_t s
     return len;
 }
 
-fs_dirent_t* dev_readdir(fs_node_t* node, uint32_t index) {
-    fs_dirent_t* dirent = kmalloc(sizeof(fs_dirent_t)); 
+sys_dirent_t* dev_readdir(fs_node_t* node, uint32_t index) {
+    sys_dirent_t* dirent = kmalloc(sizeof(sys_dirent_t)); 
     dev_dir_t* dir = (dev_dir_t*)node->device;
     
     if (!dir || index >= dir->child_count) {

@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <limits.h>
 
 static void uint_to_str(uint32_t num, char* str) {
     int i = 0;

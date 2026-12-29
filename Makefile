@@ -1,3 +1,5 @@
+.DEFAULT_GOAL := all
+
 # =============================================================================
 # Target architecture
 # =============================================================================
@@ -9,7 +11,6 @@ ARCH_INC_DIR := $(ARCH_DIR)/include
 ARCH_LINKER_SCRIPT := $(ARCH_DIR)/linker.ld
 ARCH_CONFIG := $(ARCH_DIR)/config.mk
 
-# Allow architectures/toolchains to override this from config.mk if needed.
 TARGET ?= $(ARCH)-elf
 
 # =============================================================================
@@ -27,6 +28,19 @@ SYSROOT := sysroot
 USER_DIR := bin
 
 # =============================================================================
+# Shared UAPI headers
+# =============================================================================
+
+UAPI_DIR := $(KERNEL_INC_DIR)/uapi
+
+UAPI_INC := $(abspath $(BUILD_DIR)/uapi/include)
+UAPI_EXPORT_DIR := $(UAPI_INC)/uapi
+
+SYSROOT_INC := $(SYSROOT)/usr/include
+SYSROOT_LIB := $(SYSROOT)/usr/lib
+SYSROOT_UAPI := $(SYSROOT_INC)/uapi
+
+# =============================================================================
 # Libraries
 # =============================================================================
 
@@ -42,8 +56,8 @@ LIBGFX := $(LIBGFX_DIR)/build/libgfx.a
 LIBC_INC := $(LIBC_DIR)/include
 LIBK_INC := $(LIBK_DIR)/include
 
-SYSROOT_LIBC := $(SYSROOT)/usr/lib/libc.a
-SYSROOT_CRT0 := $(SYSROOT)/usr/lib/crt0.o
+SYSROOT_LIBC := $(SYSROOT_LIB)/libc.a
+SYSROOT_CRT0 := $(SYSROOT_LIB)/crt0.o
 SYSROOT_STAMP := $(SYSROOT)/.libc-installed
 
 # =============================================================================
@@ -57,15 +71,6 @@ INITRD_IMG := $(BUILD_DIR)/initrd.img
 
 # =============================================================================
 # Architecture configuration
-#
-# Each architecture supplies things such as:
-#
-#   QEMU_ARCH
-#   QEMU_ARGS
-#   RUN_DEPS
-#   BOOT_MODE
-#   POST_LINK_CHECK
-#
 # =============================================================================
 
 ifeq ($(wildcard $(ARCH_CONFIG)),)
@@ -76,8 +81,6 @@ include $(ARCH_CONFIG)
 
 # =============================================================================
 # Toolchain
-#
-# TARGET may be overridden by arch/$(ARCH)/config.mk.
 # =============================================================================
 
 CC := $(TARGET)-gcc
@@ -105,7 +108,7 @@ CFLAGS := \
 	-g \
 	-DARCH_$(ARCH)
 
-CFLAGS += $(ARCH_CFLAGS)
+DEPFLAGS := -MMD -MP
 
 ASFLAGS :=
 
@@ -117,12 +120,12 @@ LDFLAGS := \
 
 LIBS := -lgcc
 
-# Allow an architecture to append its own flags.
 CFLAGS += $(ARCH_CFLAGS)
 ASFLAGS += $(ARCH_ASFLAGS)
 LDFLAGS += $(ARCH_LDFLAGS)
 COMMON_CPPFLAGS += $(ARCH_CPPFLAGS_EXTRA)
-QEMU_FLAGS := 
+
+QEMU_FLAGS :=
 
 # =============================================================================
 # Source discovery
@@ -148,12 +151,6 @@ ARCH_CPP_ASM_SOURCES := \
 
 # =============================================================================
 # Object paths
-#
-# kernel/kernel.c
-#   -> build/<arch>/kernel/kernel.o
-#
-# arch/<arch>/boot/boot.S
-#   -> build/<arch>/arch/<arch>/boot/boot.o
 # =============================================================================
 
 KERNEL_C_OBJECTS := \
@@ -182,6 +179,8 @@ OBJECTS := \
 	$(KERNEL_CPP_ASM_OBJECTS) \
 	$(KERNEL_C_OBJECTS)
 
+DEPENDENCIES := $(OBJECTS:.o=.d)
+
 LIBC_HEADERS := \
 	$(shell find $(LIBC_INC) -type f -name '*.h')
 
@@ -201,18 +200,41 @@ LIBC_HEADERS := \
 	user \
 	libc \
 	libk \
-	libgfx
+	libgfx \
+	uapi \
+	headers_install \
+	FORCE
 
 all: kernel
 
 kernel: $(KERNEL_ELF)
 
-# Explicit target for a raw flat kernel binary.
 bin: $(KERNEL_BIN)
 
 debug: COMMON_CPPFLAGS += -DMALLOC_DEBUG
 debug: QEMU_FLAGS += -S -s
 debug: run
+
+FORCE:
+
+# =============================================================================
+# UAPI header export
+# =============================================================================
+
+# Export shared headers into an isolated development include directory.
+# Preserve timestamps so unchanged headers don't trigger recompilation.
+
+uapi:
+	rm -rf $(UAPI_EXPORT_DIR)
+	mkdir -p $(UAPI_EXPORT_DIR)
+	cp -Rp $(UAPI_DIR)/. $(UAPI_EXPORT_DIR)/
+
+# Install public kernel headers into the userspace sysroot.
+
+headers_install: uapi
+	rm -rf $(SYSROOT_UAPI)
+	mkdir -p $(SYSROOT_UAPI)
+	cp -Rp $(UAPI_EXPORT_DIR)/. $(SYSROOT_UAPI)/
 
 # =============================================================================
 # Kernel link
@@ -223,15 +245,11 @@ $(KERNEL_ELF): $(ARCH_LINKER_SCRIPT) $(OBJECTS) $(LIBK)
 	$(LD) $(LDFLAGS) -o $@ $(OBJECTS) $(LIBK) $(LIBS)
 	$(if $(POST_LINK_CHECK),$(POST_LINK_CHECK))
 
-# Convert the linked ELF into a genuine raw binary.
 $(KERNEL_BIN): $(KERNEL_ELF)
 	$(OBJCOPY) -O binary $< $@
 
 # =============================================================================
 # Generic kernel C compilation
-#
-# Generic kernel files receive only public include paths.
-# They cannot include architecture-private headers.
 # =============================================================================
 
 $(BUILD_DIR)/kernel/%.o: kernel/%.c
@@ -239,6 +257,7 @@ $(BUILD_DIR)/kernel/%.o: kernel/%.c
 	$(CC) \
 		$(COMMON_CPPFLAGS) \
 		$(CFLAGS) \
+		$(DEPFLAGS) \
 		-c $< \
 		-o $@
 
@@ -252,6 +271,7 @@ $(BUILD_DIR)/$(ARCH_DIR)/%.o: $(ARCH_DIR)/%.c
 		$(COMMON_CPPFLAGS) \
 		$(ARCH_CPPFLAGS) \
 		$(CFLAGS) \
+		$(DEPFLAGS) \
 		-c $< \
 		-o $@
 
@@ -268,6 +288,7 @@ $(BUILD_DIR)/kernel/%.o: kernel/%.S
 	$(CC) \
 		$(COMMON_CPPFLAGS) \
 		$(CFLAGS) \
+		$(DEPFLAGS) \
 		-c $< \
 		-o $@
 
@@ -285,6 +306,7 @@ $(BUILD_DIR)/$(ARCH_DIR)/%.o: $(ARCH_DIR)/%.S
 		$(COMMON_CPPFLAGS) \
 		$(ARCH_CPPFLAGS) \
 		$(CFLAGS) \
+		$(DEPFLAGS) \
 		-c $< \
 		-o $@
 
@@ -294,10 +316,15 @@ $(BUILD_DIR)/$(ARCH_DIR)/%.o: $(ARCH_DIR)/%.S
 
 libk: $(LIBK)
 
-$(LIBK):
-	$(MAKE) -C $(LIBK_DIR) ARCH=$(ARCH) ARCH_CFLAGS="$(ARCH_CFLAGS)"
+$(LIBK): FORCE | uapi
+	$(MAKE) -C $(LIBK_DIR) \
+		ARCH=$(ARCH) \
+		ARCH_CFLAGS="$(ARCH_CFLAGS)" \
+		UAPI_INC="$(UAPI_INC)"
 	@mkdir -p $(dir $@)
-	cp $(LIBK_DIR)/build/libk.a $@
+	@if ! cmp -s $(LIBK_DIR)/build/libk.a $@; then \
+		cp -p $(LIBK_DIR)/build/libk.a $@; \
+	fi
 
 # =============================================================================
 # C library and sysroot
@@ -305,16 +332,19 @@ $(LIBK):
 
 libc: $(SYSROOT_STAMP)
 
-$(SYSROOT_STAMP): $(LIBC) $(CRT0) $(LIBC_HEADERS)
-	mkdir -p $(SYSROOT)/usr/include
-	mkdir -p $(SYSROOT)/usr/lib
-	cp -R $(LIBC_INC)/* $(SYSROOT)/usr/include/
-	cp $(LIBC) $(SYSROOT)/usr/lib/
-	cp $(CRT0) $(SYSROOT)/usr/lib/
-	touch $@
+$(SYSROOT_STAMP): FORCE $(LIBC_HEADERS) | headers_install
+	$(MAKE) -C $(LIBC_DIR) \
+		ARCH=$(ARCH) \
+		UAPI_INC="$(UAPI_INC)"
 
-$(LIBC) $(CRT0):
-	$(MAKE) -C $(LIBC_DIR) ARCH=$(ARCH)
+	mkdir -p $(SYSROOT_INC)
+	mkdir -p $(SYSROOT_LIB)
+
+	cp -Rp $(LIBC_INC)/. $(SYSROOT_INC)/
+	cp -p $(LIBC) $(SYSROOT_LIBC)
+	cp -p $(CRT0) $(SYSROOT_CRT0)
+
+	touch $@
 
 # =============================================================================
 # Graphics library
@@ -341,15 +371,13 @@ img: $(INITRD_IMG)
 
 # =============================================================================
 # ISO
-#
-# Only architectures whose config selects BOOT_MODE=grub-iso support this.
 # =============================================================================
 
 ifeq ($(BOOT_MODE),grub-iso)
 
 ISO_KERNEL_NAME ?= kernel.elf
 
-$(ISO): $(KERNEL_ELF) libc user $(INTIRD_IMG)
+$(ISO): $(KERNEL_ELF) libc user $(INITRD_IMG)
 	rm -rf $(ISO_DIR)
 	mkdir -p $(ISO_DIR)/boot/grub
 
@@ -388,3 +416,9 @@ clean:
 
 	rm -rf $(BUILD_ROOT)
 	rm -rf $(SYSROOT)
+
+# =============================================================================
+# Automatically generated header dependencies
+# =============================================================================
+
+-include $(DEPENDENCIES)

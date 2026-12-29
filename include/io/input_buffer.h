@@ -2,7 +2,7 @@
 #define INCLUDE_IO_INPUT_BUFFER_H_
 
 #include <stdint.h>
-#include <sys/types.h>
+#include <uapi/types.h>
 #include <arch/asm/helpers.h>
 #include "exec/wait_queue.h"
 

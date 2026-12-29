@@ -1,12 +1,8 @@
-#ifndef LIBK_SYS_SIGNALS_H_
-#define LIBK_SYS_SIGNALS_H_
+#ifndef INCLUDE_UAPI_SIGNAL_H_
+#define INCLUDE_UAPI_SIGNAL_H_
 
 #include <stdint.h>
-
-typedef uint32_t signal_set_t;
-
-#define SIGNAL_MASK(signo) (1U << ((signo) - 1))
-#define SIGNAL_UNBLOCKABLE (SIGNAL_MASK(SIGKILL) | SIGNAL_MASK(SIGSTOP))
+#include <stddef.h>
 
 #define SIGHUP      1   // Hangup
 #define SIGINT      2   // Interrupt
@@ -40,17 +36,27 @@ typedef uint32_t signal_set_t;
 #define SIGPWR      30  // Power failure
 #define SIGSYS      31  // Bad system call
 
-// Aliases
-#define SIGIOT      SIGABRT
-#define SIGPOLL     SIGIO
-#define SIGCLD      SIGCHLD
-
-// Signal limits
-#define SIG_MAX     31
-#define NSIG        32
+#define SIG_MAX 31
+#define NSIG 32
 
 #define SIG_BLOCK   0
 #define SIG_UNBLOCK 1
 #define SIG_SETMASK 2
 
-#endif // !LIBK_SYS_SIGNALS_H_
+#define SIGNAL_MASK(signo) (1U << ((signo) - 1))
+#define SIGNAL_UNBLOCKABLE (SIGNAL_MASK(SIGKILL) | SIGNAL_MASK(SIGSTOP))
+
+typedef uint32_t sigset_t;
+typedef void (*sighandler_t)(int);
+
+#define SIG_DFL ((sighandler_t)0)
+#define SIG_IGN ((sighandler_t)1)
+#define SIG_ERR ((sighandler_t)-1)
+
+struct sigaction {
+    sighandler_t sa_handler;
+    sigset_t sa_mask;
+    int32_t sa_flags;
+};
+
+#endif

@@ -112,7 +112,7 @@ int32_t ramfs_read(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buf
     return read_size;
 }
 
-fs_dirent_t* ramfs_readdir(fs_node_t* node, uint32_t index) {
+sys_dirent_t* ramfs_readdir(fs_node_t* node, uint32_t index) {
     if (!node || !node->device) 
         return NULL;
 
@@ -123,7 +123,7 @@ fs_dirent_t* ramfs_readdir(fs_node_t* node, uint32_t index) {
 
     ramfs_node_t* child = ramfs->children[index];
 
-    fs_dirent_t* dirent = kmalloc(sizeof(fs_dirent_t));
+    sys_dirent_t* dirent = kmalloc(sizeof(sys_dirent_t));
 
     if (!dirent)
         return NULL;

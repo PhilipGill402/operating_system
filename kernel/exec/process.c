@@ -1,7 +1,7 @@
 #include <vector.h>
 #include <stdlib.h>
 #include <helpers.h>
-#include <sys/wait.h>
+#include <uapi/wait.h>
 #include <arch/asm/helpers.h>
 #include <arch/memory/paging.h>
 #include <arch/memory/memory_map.h>
@@ -41,7 +41,7 @@ static void process_lifecycle_free(process_lifecycle_t* lifecycle) {
 }
 
 static void process_files_free_fds(process_files_t* files) {
-    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+    for (size_t i = 0; i < FDS_MAX; ++i) {
         file_desc_t* fd = files->fds[i];
         if (fd) {
             files->fds[i] = NULL;
@@ -307,7 +307,7 @@ static uint8_t process_files_clone(const process_files_t* parent_files, process_
     if (!child_files->cwd)
         return 0;
 
-    for (size_t i = 0; i < PROC_MAX_FDS; ++i) {
+    for (size_t i = 0; i < FDS_MAX; ++i) {
         child_files->fds[i] = parent_files->fds[i]; 
         if (parent_files->fds[i]) 
             ++parent_files->fds[i]->num_refs;
@@ -337,11 +337,11 @@ static uint8_t process_init_user_args(process_t* proc, arch_address_space_t* add
     if (!proc || !argv || !initial_sp)
         return 0;
 
-    if (argc >= PROC_MAX_ARGV)
+    if (argc >= ARGV_MAX)
         return 0;
     
     uintptr_t sp = proc->mem.user_stack_top;
-    uintptr_t arg_addresses[PROC_MAX_ARGV];
+    uintptr_t arg_addresses[ARGV_MAX];
     for (int i = 0; i < argc; ++i) {
         size_t len = strlen(argv[i]) + 1;
         sp -= len;

@@ -4,7 +4,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <vector.h>
-#include <sys/limits/proc.h>
+#include <limits.h>
+#include <uapi/types.h>
 #include <arch/memory/paging.h>
 #include <arch/exec/proc.h>
 #include "exec/elf_types.h"
@@ -14,8 +15,6 @@
 
 #define PROC_INVALID_PID -1 
 #define PROC_DEFAULT_PRIORITY 16
-
-typedef int16_t pid_t;
 
 typedef enum {
     PROC_NEW,
@@ -58,7 +57,7 @@ typedef struct process_sched {
 } process_sched_t;
 
 typedef struct process_files {
-    file_desc_t* fds[PROC_MAX_FDS];
+    file_desc_t* fds[FDS_MAX];
     fs_node_t* cwd;
 } process_files_t;
 

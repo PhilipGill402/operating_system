@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/poll.h>
+#include <uapi/io.h>
 #include "memory/heap.h"
 
 typedef enum {
@@ -14,11 +15,6 @@ typedef enum {
     FS_PROC,
     FS_PIPE
 } fs_node_type_t;
-
-typedef struct {
-    char name[128];
-    uint32_t inode;
-} fs_dirent_t;
 
 typedef struct fs_node_t fs_node_t;
 
@@ -32,7 +28,7 @@ typedef struct fs_node_t{
     fs_node_t* mount_parent;
 
     int32_t (*read)(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buffer);
-    fs_dirent_t* (*readdir)(fs_node_t* node, uint32_t index);
+    sys_dirent_t* (*readdir)(fs_node_t* node, uint32_t index);
     fs_node_t* (*finddir)(fs_node_t* node, char* name);
     fs_node_t* (*parent)(fs_node_t* node);
     void (*createdir)(fs_node_t* node, char* name);

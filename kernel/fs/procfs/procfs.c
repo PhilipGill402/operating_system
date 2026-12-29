@@ -5,7 +5,7 @@
 fs_node_t* proc_dir;
 static uint32_t proc_inode_count = 0;
 
-fs_dirent_t* proc_readdir(fs_node_t* node, uint32_t index);
+sys_dirent_t* proc_readdir(fs_node_t* node, uint32_t index);
 fs_node_t* proc_parent(fs_node_t* node);
 int32_t proc_read(fs_node_t* node, uint32_t offset, uint32_t size, uint8_t* buffer);
 fs_node_t* proc_finddir(fs_node_t* node, char* name);
@@ -188,14 +188,14 @@ int proc_add_child(fs_node_t* dir, proc_file_t* child) {
     return 1;
 }
 
-fs_dirent_t* proc_readdir(fs_node_t* node, uint32_t index) {
+sys_dirent_t* proc_readdir(fs_node_t* node, uint32_t index) {
     proc_dir_t* dir = (proc_dir_t*)node->device;
     if (!dir)
         return NULL;
     
     uint32_t seen = 0;
     proc_file_t* file = NULL;
-    fs_dirent_t* dent = kzmalloc(sizeof(fs_dirent_t));
+    sys_dirent_t* dent = kzmalloc(sizeof(sys_dirent_t));
     if (!dent)
         return NULL;
 

@@ -43,13 +43,13 @@ uint8_t signal_has_pending(const process_t* process) {
 }
 
 uint8_t signal_should_interrupt(const process_t* process) {
-    signal_set_t deliverable = signal_get_deliverable(process);
-    signal_set_t ignored = SIGNAL_MASK(SIGCHLD) | SIGNAL_MASK(SIGURG) | SIGNAL_MASK(SIGWINCH) | SIGNAL_MASK(SIGCONT);
+    sigset_t deliverable = signal_get_deliverable(process);
+    sigset_t ignored = SIGNAL_MASK(SIGCHLD) | SIGNAL_MASK(SIGURG) | SIGNAL_MASK(SIGWINCH) | SIGNAL_MASK(SIGCONT);
 
     return (deliverable & ~ignored) != 0;
 }
 
-signal_set_t signal_get_deliverable(const process_t* process) {
+sigset_t signal_get_deliverable(const process_t* process) {
     if (!process)
         return 0;
 
@@ -60,7 +60,7 @@ int32_t signal_next_pending(const process_t* process) {
     if (!process)
         return -1;
     
-    signal_set_t deliverable = signal_get_deliverable(process);
+    sigset_t deliverable = signal_get_deliverable(process);
     if (deliverable & SIGNAL_MASK(SIGKILL))
         return SIGKILL;
 
@@ -177,21 +177,21 @@ void signal_deliver_pending(arch_trapframe_t* tf) {
     arch_interrupt_restore(irq_state);
 }
 
-void signal_block(process_t* process, signal_set_t mask) {
+void signal_block(process_t* process, sigset_t mask) {
     if (!process)
         return;
     
     process->signals.blocked |= mask & ~SIGNAL_UNBLOCKABLE;
 }
 
-void signal_unblock(process_t* process, signal_set_t mask) {
+void signal_unblock(process_t* process, sigset_t mask) {
     if (!process)
         return;
 
     process->signals.blocked &= ~mask;
 }
 
-void signal_set_mask(process_t* process, signal_set_t mask) {
+void signal_set_mask(process_t* process, sigset_t mask) {
     if (!process)
         return;
 
