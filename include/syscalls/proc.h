@@ -14,5 +14,6 @@ int32_t sys_exec(arch_trapframe_t* tf, const char* path, const char* const* argv
 intptr_t sys_brk(uintptr_t new_addr);
 int32_t sys_kill(pid_t pid, int32_t sig);
 int32_t sys_sigprocmask(int32_t how, const sigset_t* set, sigset_t* oldset);
+int32_t sys_sigaction(int32_t signo, const sigaction_t* act, sigaction_t* oldact);
 
 #endif

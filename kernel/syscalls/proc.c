@@ -235,3 +235,65 @@ int32_t sys_sigprocmask(int32_t how, const sigset_t* set, sigset_t* oldset) {
     return 0; 
 }
 
+int32_t sys_sigaction(int32_t signo, const sigaction_t* act, sigaction_t* oldact) {
+    process_t* current_process = process_get_current();
+    if (!current_process)
+        panic("sigaction called with NULL current process\n");
+
+    if (!signal_valid(signo))
+        return EINVAL;
+    
+    int32_t ret = 0;
+    uintptr_t irq_state = arch_interrupt_save();
+
+    sigaction_t kaction;
+    if (act) {
+        if (!memory_validate_user_range((uintptr_t)act, sizeof(sigaction_t), current_process->mem.addr_space, ARCH_PAGE_READ)) {
+            ret = EFAULT;
+            goto cleanup;
+        }
+
+        if (!memory_copy_from_user(&kaction, act, sizeof(sigaction_t), current_process->mem.addr_space)) {
+            ret = EFAULT;
+            goto cleanup;
+        }
+        
+        int32_t sig_ret = signal_validate_action(signo, &kaction);
+        if (sig_ret < 0) {
+            ret = sig_ret;
+            goto cleanup;
+        }
+    }
+    
+    if (oldact) {
+        if (!memory_validate_user_range((uintptr_t)oldact, sizeof(sigaction_t), current_process->mem.addr_space, ARCH_PAGE_WRITE)) {
+            ret = EFAULT;
+            goto cleanup;
+        }
+
+        sigaction_t old_kaction;
+        int32_t sig_ret = signal_get_action(current_process, signo, &old_kaction);
+        if (sig_ret < 0) {
+            ret = sig_ret;
+            goto cleanup;
+        }
+
+        if (!memory_copy_to_user(oldact, &old_kaction, sizeof(sigaction_t), current_process->mem.addr_space)) {
+            ret = EFAULT;
+            goto cleanup;
+        }
+    }
+
+    if (act) {
+        int32_t sig_ret = signal_set_action(current_process, signo, &kaction);
+        if (sig_ret < 0) {
+            ret = sig_ret;
+            goto cleanup;
+        }
+    } 
+
+cleanup:
+    arch_interrupt_restore(irq_state);
+    return ret;
+}
+

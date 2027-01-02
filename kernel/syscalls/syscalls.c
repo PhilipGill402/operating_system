@@ -38,7 +38,8 @@ void syscall_handler(arch_trapframe_t* tf) {
         case SYS_DUP2: ret = (uint64_t)sys_dup2(arg1, arg2); break;
         case SYS_PIPE: ret = (uint64_t)sys_pipe((int32_t*)arg1); break; 
         case SYS_KILL: ret = (uint64_t)sys_kill(arg1, arg2); break;
-        case SYS_SIGPROCMASK: ret = (uint64_t)sys_sigprocmask(arg1, (const sigset_t*)arg2, (sigset_t*)arg3);
+        case SYS_SIGPROCMASK: ret = (uint64_t)sys_sigprocmask(arg1, (const sigset_t*)arg2, (sigset_t*)arg3); break;
+        case SYS_SIGACTION: ret = (uint64_t)sys_sigaction(arg1, (const sigaction_t*)arg2, (sigaction_t*)arg3); break;
     }
     
     arch_trapframe_set_ret(tf, ret);

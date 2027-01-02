@@ -53,10 +53,10 @@ typedef void (*sighandler_t)(int);
 #define SIG_IGN ((sighandler_t)1)
 #define SIG_ERR ((sighandler_t)-1)
 
-struct sigaction {
+typedef struct sigaction {
     sighandler_t sa_handler;
     sigset_t sa_mask;
     int32_t sa_flags;
-};
+} sigaction_t;
 
 #endif

@@ -6,257 +6,287 @@
 #include <sys/wait.h>
 #include <errno.h>
 
-// Uncomment once sigpending() is implemented.
+// Uncomment if sigpending() is implemented.
 // #define TEST_SIGPENDING
 
 #define CHECK(condition, message) do {  \
     if (!(condition)) {                 \
         printf("[FAIL] %s\n", message); \
-        return 1;                       \
+        exit(1);                        \
     }                                   \
     printf("[PASS] %s\n", message);     \
 } while (0)
 
-static int test_mask_operations(void) {
-    sigset_t set;
-    sigset_t oldset;
-    sigset_t current;
+static int set_handler(int signo, sighandler_t handler) {
+    sigaction_t act = {
+        .sa_handler = handler,
+        .sa_mask = 0,
+        .sa_flags = 0
+    };
 
-    sigemptyset(&set);
+    return sigaction(signo, &act, NULL);
+}
 
-    CHECK(sigprocmask(SIG_SETMASK, &set, NULL) == 0,
-          "Clear blocked mask");
+static void custom_handler(int signo) {
+    (void)signo;
+}
 
-    // SIG_BLOCK
-    sigaddset(&set, SIGTERM);
+static void test_dispositions(void) {
+    sigaction_t act;
+    sigaction_t oldact;
+    sigaction_t current;
 
-    CHECK(sigprocmask(SIG_BLOCK, &set, &oldset) == 0,
-          "Block SIGTERM");
+    CHECK(set_handler(SIGTERM, SIG_DFL) == 0,
+          "Set default disposition");
 
-    CHECK(sigismember(&oldset, SIGTERM) == 0,
-          "Previous mask did not contain SIGTERM");
+    act.sa_handler = SIG_IGN;
+    act.sa_mask = 0;
+    act.sa_flags = 0;
 
-    CHECK(sigprocmask(SIG_SETMASK, NULL, &current) == 0,
-          "Retrieve current mask");
+    CHECK(sigaction(SIGTERM, &act, &oldact) == 0,
+          "Install SIG_IGN");
 
-    CHECK(sigismember(&current, SIGTERM) == 1,
-          "SIGTERM is blocked");
+    CHECK(oldact.sa_handler == SIG_DFL,
+          "Previous disposition was SIG_DFL");
 
-    // Block an additional signal.
-    sigemptyset(&set);
-    sigaddset(&set, SIGINT);
+    CHECK(sigaction(SIGTERM, NULL, &current) == 0,
+          "Query current disposition");
 
-    CHECK(sigprocmask(SIG_BLOCK, &set, NULL) == 0,
-          "Block SIGINT");
+    CHECK(current.sa_handler == SIG_IGN,
+          "Current disposition is SIG_IGN");
 
-    CHECK(sigprocmask(SIG_SETMASK, NULL, &current) == 0,
-          "Retrieve updated mask");
+    CHECK(kill(getpid(), SIGTERM) == 0,
+          "Send ignored SIGTERM to self");
 
-    CHECK(sigismember(&current, SIGTERM) == 1 &&
-          sigismember(&current, SIGINT) == 1,
-          "SIG_BLOCK preserves existing blocked signals");
+    printf("[PASS] Survived ignored SIGTERM\n");
 
-    // SIG_UNBLOCK
-    sigemptyset(&set);
-    sigaddset(&set, SIGTERM);
+    CHECK(set_handler(SIGTERM, SIG_DFL) == 0,
+          "Restore default disposition");
+}
 
-    CHECK(sigprocmask(SIG_UNBLOCK, &set, &oldset) == 0,
-          "Unblock SIGTERM");
+static void test_validation(void) {
+    sigaction_t act = {
+        .sa_handler = SIG_IGN,
+        .sa_mask = 0,
+        .sa_flags = 0
+    };
 
-    CHECK(sigismember(&oldset, SIGTERM) == 1,
-          "Previous mask contained SIGTERM");
-
-    CHECK(sigprocmask(SIG_SETMASK, NULL, &current) == 0,
-          "Retrieve mask after unblocking");
-
-    CHECK(sigismember(&current, SIGTERM) == 0 &&
-          sigismember(&current, SIGINT) == 1,
-          "SIG_UNBLOCK only removes specified signals");
-
-    // SIG_SETMASK
-    sigemptyset(&set);
-    sigaddset(&set, SIGUSR1);
-
-    CHECK(sigprocmask(SIG_SETMASK, &set, NULL) == 0,
-          "Replace blocked mask");
-
-    CHECK(sigprocmask(SIG_SETMASK, NULL, &current) == 0,
-          "Retrieve replacement mask");
-
-    CHECK(sigismember(&current, SIGUSR1) == 1 &&
-          sigismember(&current, SIGINT) == 0 &&
-          sigismember(&current, SIGTERM) == 0,
-          "SIG_SETMASK replaces previous mask");
-
-    // Invalid operation.
-    CHECK(sigprocmask(999, &set, NULL) == -1 &&
+    CHECK(sigaction(SIGKILL, &act, NULL) == -1 &&
           errno == EINVAL,
-          "Invalid how returns EINVAL");
+          "Cannot ignore SIGKILL");
 
-    // how should be ignored when set is NULL.
-    CHECK(sigprocmask(999, NULL, &current) == 0,
-          "Ignore how when set is NULL");
+    CHECK(sigaction(SIGSTOP, &act, NULL) == -1 &&
+          errno == EINVAL,
+          "Cannot ignore SIGSTOP");
 
-    CHECK(sigismember(&current, SIGUSR1) == 1,
-          "Invalid operation did not modify mask");
+    CHECK(sigaction(0, &act, NULL) == -1 &&
+          errno == EINVAL,
+          "Reject signal zero");
 
-    // Clear mask before next test.
-    sigemptyset(&set);
-    sigprocmask(SIG_SETMASK, &set, NULL);
+    CHECK(sigaction(NSIG, &act, NULL) == -1 &&
+          errno == EINVAL,
+          "Reject out-of-range signal");
 
-    return 0;
+    CHECK(sigaction(SIGKILL, NULL, &act) == 0 &&
+          act.sa_handler == SIG_DFL,
+          "Can query SIGKILL disposition");
+
+    act.sa_handler = custom_handler;
+    act.sa_mask = 0;
+    act.sa_flags = 0;
+
+    CHECK(sigaction(SIGUSR1, &act, NULL) == -1 &&
+          errno == EINVAL,
+          "Reject custom handlers for now");
+
+    act.sa_handler = SIG_IGN;
+    act.sa_flags = 1;
+
+    CHECK(sigaction(SIGUSR1, &act, NULL) == -1 &&
+          errno == EINVAL,
+          "Reject unsupported flags");
 }
 
-static int test_unblockable_signals(void) {
-    sigset_t set;
-    sigset_t current;
+static void test_aliasing(void) {
+    sigaction_t act = {
+        .sa_handler = SIG_IGN,
+        .sa_mask = 0,
+        .sa_flags = 0
+    };
 
-    sigfillset(&set);
+    sigaction_t current;
 
-    CHECK(sigprocmask(SIG_SETMASK, &set, NULL) == 0,
-          "Attempt to block all signals");
+    CHECK(set_handler(SIGUSR1, SIG_DFL) == 0,
+          "Initialize SIGUSR1 disposition");
 
-    CHECK(sigprocmask(SIG_SETMASK, NULL, &current) == 0,
-          "Retrieve full blocked mask");
+    CHECK(sigaction(SIGUSR1, &act, &act) == 0,
+          "Aliased act and oldact");
 
-    CHECK(sigismember(&current, SIGKILL) == 0,
-          "SIGKILL cannot be blocked");
+    CHECK(act.sa_handler == SIG_DFL,
+          "Aliased output contains previous action");
 
-    CHECK(sigismember(&current, SIGSTOP) == 0,
-          "SIGSTOP cannot be blocked");
+    CHECK(sigaction(SIGUSR1, NULL, &current) == 0,
+          "Query disposition after aliasing");
 
-    CHECK(sigismember(&current, SIGTERM) == 1,
-          "Ordinary signals can still be blocked");
+    CHECK(current.sa_handler == SIG_IGN,
+          "Requested action successfully installed");
 
-    sigemptyset(&set);
-    sigprocmask(SIG_SETMASK, &set, NULL);
-
-    return 0;
+    CHECK(set_handler(SIGUSR1, SIG_DFL) == 0,
+          "Restore SIGUSR1 disposition");
 }
 
-static int test_aliasing(void) {
-    sigset_t set;
-    sigset_t current;
-
-    sigemptyset(&set);
-    sigprocmask(SIG_SETMASK, &set, NULL);
-
-    sigaddset(&set, SIGTERM);
-
-    CHECK(sigprocmask(SIG_BLOCK, &set, &set) == 0,
-          "Same pointer for set and oldset");
-
-    CHECK(sigismember(&set, SIGTERM) == 0,
-          "Aliased oldset contains previous mask");
-
-    CHECK(sigprocmask(SIG_SETMASK, NULL, &current) == 0,
-          "Retrieve mask after aliased operation");
-
-    CHECK(sigismember(&current, SIGTERM) == 1,
-          "Requested signal was successfully blocked");
-
-    sigemptyset(&set);
-    sigprocmask(SIG_SETMASK, &set, NULL);
-
-    return 0;
-}
-
-static int test_signal_delivery(void) {
-    sigset_t set;
-
-    sigemptyset(&set);
-    sigaddset(&set, SIGTERM);
-
-    // Child should inherit this blocked mask.
-    CHECK(sigprocmask(SIG_SETMASK, &set, NULL) == 0,
-          "Parent blocks SIGTERM");
+static void test_inheritance(void) {
+    CHECK(set_handler(SIGTERM, SIG_IGN) == 0,
+          "Parent ignores SIGTERM");
 
     pid_t pid = fork();
-
-    if (pid < 0) {
-        printf("[FAIL] fork failed\n");
-        sigemptyset(&set);
-        sigprocmask(SIG_SETMASK, &set, NULL);
-        return 1;
-    }
+    CHECK(pid >= 0, "fork successful");
 
     if (pid == 0) {
-        sigset_t current;
+        sigaction_t act;
 
-        if (sigprocmask(SIG_SETMASK, NULL, &current) < 0)
-            exit(1);
+        CHECK(sigaction(SIGTERM, NULL, &act) == 0,
+              "Child queries disposition");
 
-        if (sigismember(&current, SIGTERM) != 1) {
-            printf("[FAIL] Child did not inherit mask\n");
-            exit(1);
-        }
+        CHECK(act.sa_handler == SIG_IGN,
+              "Child inherited SIG_IGN");
 
-        printf("[PASS] Child inherited blocked mask\n");
+        CHECK(kill(getpid(), SIGTERM) == 0,
+              "Child sends ignored signal to self");
 
-        if (kill(getpid(), SIGTERM) < 0)
-            exit(1);
-
-        printf("[PASS] Child survived blocked SIGTERM\n");
-
-#ifdef TEST_SIGPENDING
-        sigset_t pending;
-
-        if (sigpending(&pending) < 0)
-            exit(1);
-
-        if (sigismember(&pending, SIGTERM) != 1) {
-            printf("[FAIL] SIGTERM is not pending\n");
-            exit(1);
-        }
-
-        printf("[PASS] SIGTERM remains pending\n");
-#endif
-
-        printf("[Child] Unblocking SIGTERM\n");
-
-        sigprocmask(SIG_UNBLOCK, &set, NULL);
-
-        // This must never execute.
-        printf("[FAIL] Child survived unblocking SIGTERM\n");
-        exit(1);
+        exit(42);
     }
 
-    // Clear parent's mask independently of child.
-    sigemptyset(&set);
-    sigprocmask(SIG_SETMASK, &set, NULL);
-
-    int32_t status;
+    int status;
 
     CHECK(waitpid(pid, &status, 0) == pid,
           "Child termination received");
 
-    CHECK(WIFSIGNALED(status),
-          "Child terminated by signal");
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 42,
+          "Child survived inherited ignored signal");
 
-    CHECK(WTERMSIG(status) == SIGTERM,
-          "Pending SIGTERM delivered after unblocking");
+    CHECK(set_handler(SIGTERM, SIG_DFL) == 0,
+          "Parent restores SIG_DFL");
 
-    return 0;
+    pid = fork();
+    CHECK(pid >= 0, "Second fork successful");
+
+    if (pid == 0) {
+        kill(getpid(), SIGTERM);
+
+        printf("[FAIL] Child survived default SIGTERM\n");
+        exit(1);
+    }
+
+    CHECK(waitpid(pid, &status, 0) == pid,
+          "Second child termination received");
+
+    CHECK(WIFSIGNALED(status) &&
+          WTERMSIG(status) == SIGTERM,
+          "Default SIGTERM terminates child");
+}
+
+static void test_pending_cancellation(void) {
+    CHECK(set_handler(SIGUSR1, SIG_DFL) == 0,
+          "Initialize default disposition");
+
+    sigset_t set;
+    sigemptyset(&set);
+    sigaddset(&set, SIGUSR1);
+
+    CHECK(sigprocmask(SIG_BLOCK, &set, NULL) == 0,
+          "Block SIGUSR1");
+
+    CHECK(kill(getpid(), SIGUSR1) == 0,
+          "Generate blocked SIGUSR1");
+
+#ifdef TEST_SIGPENDING
+    sigset_t pending;
+
+    CHECK(sigpending(&pending) == 0 &&
+          sigismember(&pending, SIGUSR1) == 1,
+          "SIGUSR1 is pending");
+#endif
+
+    CHECK(set_handler(SIGUSR1, SIG_IGN) == 0,
+          "Change pending signal to SIG_IGN");
+
+#ifdef TEST_SIGPENDING
+    CHECK(sigpending(&pending) == 0 &&
+          sigismember(&pending, SIGUSR1) == 0,
+          "Pending signal discarded");
+#endif
+
+    // Restore SIG_DFL before unblocking.
+    // If the pending signal wasn't discarded,
+    // unblocking it will terminate this process.
+
+    CHECK(set_handler(SIGUSR1, SIG_DFL) == 0,
+          "Restore default disposition");
+
+    CHECK(sigprocmask(SIG_UNBLOCK, &set, NULL) == 0,
+          "Unblock SIGUSR1");
+
+    printf("[PASS] Previously pending signal was discarded\n");
+}
+
+static void test_ignored_sigcont(void) {
+    pid_t pid = fork();
+    CHECK(pid >= 0, "fork successful");
+
+    if (pid == 0) {
+        CHECK(set_handler(SIGCONT, SIG_IGN) == 0,
+              "Child ignores SIGCONT");
+
+        printf("[Child] Stopping myself\n");
+
+        if (kill(getpid(), SIGSTOP) < 0)
+            exit(1);
+
+        printf("[Child] Resumed execution\n");
+
+        exit(42);
+    }
+
+    int status;
+
+    CHECK(waitpid(pid, &status, WUNTRACED) == pid,
+          "Received child stop event");
+
+    CHECK(WIFSTOPPED(status) &&
+          WSTOPSIG(status) == SIGSTOP,
+          "Child successfully stopped");
+
+    CHECK(kill(pid, SIGCONT) == 0,
+          "Send explicitly ignored SIGCONT");
+
+    CHECK(waitpid(pid, &status, 0) == pid,
+          "Child termination received");
+
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 42,
+          "Ignored SIGCONT still resumes stopped process");
 }
 
 int main(void) {
-    printf("\n--- Signal mask operations ---\n");
-    int a = test_mask_operations();
+    printf("\n--- Disposition management ---\n");
+    test_dispositions();
 
-    printf("\n--- Unblockable signals ---\n");
-    int b = test_unblockable_signals();
+    printf("\n--- Argument validation ---\n");
+    test_validation();
 
     printf("\n--- Pointer aliasing ---\n");
-    int c = test_aliasing();
+    test_aliasing();
 
-    printf("\n--- Signal inheritance and delivery ---\n");
-    int d = test_signal_delivery();
+    printf("\n--- Disposition inheritance ---\n");
+    test_inheritance();
 
-    if (a == 0 && b == 0 && c == 0 && d == 0) {
-        printf("\nAll sigprocmask tests passed\n");
-        return 0;
-    }
+    printf("\n--- Pending signal cancellation ---\n");
+    test_pending_cancellation();
 
-    printf("\nSome sigprocmask tests failed\n");
-    return 1;
+    printf("\n--- Ignored SIGCONT ---\n");
+    test_ignored_sigcont();
+
+    printf("\nAll sigaction tests passed\n");
+
+    return 0;
 }

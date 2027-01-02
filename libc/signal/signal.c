@@ -1,5 +1,6 @@
 #include <signal.h>
 #include <errno.h>
+#include <unistd.h>
 
 #define SIGNAL_MASK(signo) (1U << ((signo) - 1))
 
@@ -110,4 +111,8 @@ int sigismember(const sigset_t* set, int signo) {
     }
 
     return (*set & SIGNAL_MASK(signo)) != 0; 
+}
+
+int32_t sigaction(int32_t signo, const sigaction_t* act, sigaction_t* oldact) {
+    return __sys3(SYS_SIGACTION, signo, (uintptr_t)act, (uintptr_t)oldact);
 }

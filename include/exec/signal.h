@@ -11,6 +11,7 @@ typedef struct process process_t;
 typedef struct process_signals {
     sigset_t pending;
     sigset_t blocked;
+    sigaction_t handlers[NSIG];
 } process_signals_t;
 
 uint8_t signal_init(process_signals_t* signals);
@@ -32,5 +33,9 @@ void signal_default_action(int32_t signo);
 void signal_block(process_t* process, sigset_t mask);
 void signal_unblock(process_t* process, sigset_t mask);
 void signal_set_mask(process_t* process, sigset_t mask);
+
+int32_t signal_get_action(const process_t* process, int32_t signo, sigaction_t* action);
+int32_t signal_set_action(process_t* process, int32_t signo, const sigaction_t* action);
+int32_t signal_validate_action(int32_t signo, const sigaction_t* action);
 
 #endif

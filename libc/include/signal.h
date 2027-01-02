@@ -11,4 +11,6 @@ int sigaddset(sigset_t* set, int signo);
 int sigdelset(sigset_t* set, int signo);
 int sigismember(const sigset_t* set, int signo);
 
+int32_t sigaction(int32_t signo, const sigaction_t* act, sigaction_t* oldact);
+
 #endif // !LIBC_SYS_SIGNALS_H_
